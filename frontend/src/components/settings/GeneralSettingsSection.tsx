@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fallbackLanguage, languageOptions } from '@/i18n';
-import { Globe, Moon, Palette, SlidersHorizontal, Sun } from 'lucide-react';
+import { Globe, Moon, Palette, SlidersHorizontal, Sun, Type } from 'lucide-react';
 import { useBranding } from '@/contexts/BrandingContext';
 import { useTheme } from '@/contexts/ThemeContext';
+import { useFont } from '@/contexts/FontContext';
+import { fontBrandLabels, monoFonts, sansFonts } from '@/config/fonts';
 import { useToast } from '@/contexts/ToastContext';
 import { useRuntimeSettings, useSettingsActions } from '@/hooks/useSettingsData';
 import { useSettingsDraft } from '@/hooks/useSettingsDraft';
@@ -32,6 +34,7 @@ export const GeneralSettingsSection: React.FC<GeneralSettingsSectionProps> = ({
 }) => {
   const { t, i18n } = useTranslation();
   const { resolvedTheme, setTheme } = useTheme();
+  const { sansFont, monoFont, setSansFont, setMonoFont } = useFont();
   const { showToast } = useToast();
   const { dashboardName, setDashboardName } = useBranding();
   const {
@@ -205,6 +208,68 @@ export const GeneralSettingsSection: React.FC<GeneralSettingsSectionProps> = ({
               options={languageOptions.map((lang) => ({
                 value: lang.code,
                 label: lang.label,
+              }))}
+            />
+          </SettingsRow>
+
+          <SettingsRow
+            htmlFor="settings-font-sans-select"
+            label={
+              <span className="inline-flex items-center gap-1.5">
+                <Type size={13} className="text-[var(--hub-ink-2)]" aria-hidden="true" />
+                {t('theme.font.sansLabel')}
+              </span>
+            }
+            description={t('theme.font.sansDescription')}
+          >
+            <Select
+              id="settings-font-sans-select"
+              className="w-full"
+              value={sansFont}
+              onChange={(value) => {
+                if (sansFonts.includes(value as (typeof sansFonts)[number])) {
+                  setSansFont(value as (typeof sansFonts)[number]);
+                }
+              }}
+              options={sansFonts.map((option) => ({
+                value: option,
+                label:
+                  option === 'theme'
+                    ? t('theme.font.followTheme')
+                    : option === 'system'
+                      ? t('theme.font.followSystem')
+                      : fontBrandLabels[option],
+              }))}
+            />
+          </SettingsRow>
+
+          <SettingsRow
+            htmlFor="settings-font-mono-select"
+            label={
+              <span className="inline-flex items-center gap-1.5">
+                <Type size={13} className="text-[var(--hub-ink-2)]" aria-hidden="true" />
+                {t('theme.font.monoLabel')}
+              </span>
+            }
+            description={t('theme.font.monoDescription')}
+          >
+            <Select
+              id="settings-font-mono-select"
+              className="w-full"
+              value={monoFont}
+              onChange={(value) => {
+                if (monoFonts.includes(value as (typeof monoFonts)[number])) {
+                  setMonoFont(value as (typeof monoFonts)[number]);
+                }
+              }}
+              options={monoFonts.map((option) => ({
+                value: option,
+                label:
+                  option === 'theme'
+                    ? t('theme.font.followTheme')
+                    : option === 'system'
+                      ? t('theme.font.followSystem')
+                      : fontBrandLabels[option],
               }))}
             />
           </SettingsRow>

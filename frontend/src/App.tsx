@@ -3,6 +3,7 @@ import { BrowserRouter as Router, Route, Routes, Navigate, useParams } from 'rea
 import { AuthProvider } from './contexts/AuthContext';
 import { ToastProvider } from './contexts/ToastContext';
 import { ThemeProvider } from './contexts/ThemeContext';
+import { FontProvider } from './contexts/FontContext';
 import { ServerProvider } from './contexts/ServerContext';
 import { GroupProvider } from './contexts/GroupContext';
 import { SettingsProvider } from './contexts/SettingsContext';
@@ -57,106 +58,108 @@ function App() {
   const extensionRoutes = getFrontendExtensionRoutes();
   return (
     <ThemeProvider>
-      <AuthProvider>
-        <ServerProvider>
-          <GroupProvider>
-            <ToastProvider>
-              <SettingsProvider>
-                <Router basename={basename}>
-                  <EmbeddingSyncAlertListener />
-                  <Routes>
-                    {/* Public routes */}
-                    <Route
-                      path="/login"
-                      element={
-                        <Suspense fallback={<RouteFallback />}>
-                          <LoginPage />
-                        </Suspense>
-                      }
-                    />
+      <FontProvider>
+        <AuthProvider>
+          <ServerProvider>
+            <GroupProvider>
+              <ToastProvider>
+                <SettingsProvider>
+                  <Router basename={basename}>
+                    <EmbeddingSyncAlertListener />
+                    <Routes>
+                      {/* Public routes */}
+                      <Route
+                        path="/login"
+                        element={
+                          <Suspense fallback={<RouteFallback />}>
+                            <LoginPage />
+                          </Suspense>
+                        }
+                      />
 
-                    {/* OAuth consent screen: server injects the consent context
-                        into the SPA shell served at /oauth/authorize */}
-                    <Route
-                      path="/oauth/authorize"
-                      element={
-                        <Suspense fallback={<RouteFallback />}>
-                          <OAuthConsentPage />
-                        </Suspense>
-                      }
-                    />
+                      {/* OAuth consent screen: server injects the consent context
+                          into the SPA shell served at /oauth/authorize */}
+                      <Route
+                        path="/oauth/authorize"
+                        element={
+                          <Suspense fallback={<RouteFallback />}>
+                            <OAuthConsentPage />
+                          </Suspense>
+                        }
+                      />
 
-                    {/* Protected routes inside MainLayout */}
-                    <Route element={<ProtectedRoute />}>
-                      <Route element={<MainLayout />}>
-                        <Route path="/" element={<DashboardPage />} />
-                        <Route path="/oauth-applications" element={<OAuthApprovalsPage />} />
-                        <Route path="/passkeys" element={<PasskeysPage />} />
-                        <Route path="/credentials" element={<CredentialsPage />} />
-                        <Route element={<ProtectedRoute canAccess={canViewMcpRegistry} waitForCapabilities={false} />}>
-                          <Route path="/servers" element={<ServersPage />} />
-                        </Route>
-                        <Route path="/mcp-endpoints" element={<McpEndpointsPage />} />
-                        <Route path="/mcp-aggregates" element={<McpAggregatesPage />} />
-                        <Route path="/groups" element={<Navigate to="/mcp-aggregates" replace />} />
-                        <Route path="/setup" element={<SetupPage />} />
-                        <Route path="/mcp/single/:serverName/setup" element={<SetupPage />} />
-                        <Route path="/mcp/group/:ownerName/:groupSlug/setup" element={<SetupPage />} />
-                        <Route path="/mcp/smart/:smartKey/setup" element={<SetupPage />} />
-                        <Route path="/mcp/all/setup" element={<SetupPage />} />
-                        <Route element={<ProtectedRoute canAccess={canViewPrompts} waitForCapabilities={false} />}>
-                          <Route path="/prompts" element={<PromptsPage />} />
-                        </Route>
-                        <Route element={<ProtectedRoute canAccess={canViewResources} waitForCapabilities={false} />}>
-                          <Route path="/resources" element={<ResourcesPage />} />
-                        </Route>
-                        <Route element={<ProtectedRoute canAccess={canViewMarket} waitForCapabilities={false} />}>
-                          <Route path="/market" element={<MarketPage />} />
-                          <Route path="/market/:serverName" element={<MarketPage />} />
-                        </Route>
-                        {/* Legacy cloud routes redirect to the local market page */}
-                        <Route path="/cloud" element={<Navigate to="/market" replace />} />
-                        <Route path="/cloud/:serverName" element={<CloudRedirect />} />
-                        <Route path="/settings" element={<SettingsPage />} />
-
-                        {/* Admin / permission-gated routes */}
-                        <Route element={<ProtectedRoute canAccess={canManageSkills} />}>
-                          <Route path="/skills" element={<SkillsPage />} />
-                        </Route>
-                        <Route element={<ProtectedRoute canAccess={canManageUsers} />}>
-                          <Route path="/users" element={<UsersPage />} />
-                        </Route>
-                        <Route element={<ProtectedRoute canAccess={canViewSystemLogs} />}>
-                          <Route path="/logs" element={<LogsPage />} />
-                        </Route>
-                        <Route element={<ProtectedRoute canAccess={canViewActivity} />}>
-                          <Route path="/activity" element={<ActivityPage />} />
-                        </Route>
-                        <Route element={<ProtectedRoute canAccess={canViewAudit} />}>
-                          <Route path="/audit" element={<AuditPage />} />
-                        </Route>
-
-                        {/* Routes registered by optional frontend extensions */}
-                        {extensionRoutes.map((route) => (
-                          <Route
-                            key={`extension:${route.path}`}
-                            element={<ProtectedRoute canAccess={route.canAccess} />}
-                          >
-                            <Route path={route.path} element={<route.component />} />
+                      {/* Protected routes inside MainLayout */}
+                      <Route element={<ProtectedRoute />}>
+                        <Route element={<MainLayout />}>
+                          <Route path="/" element={<DashboardPage />} />
+                          <Route path="/oauth-applications" element={<OAuthApprovalsPage />} />
+                          <Route path="/passkeys" element={<PasskeysPage />} />
+                          <Route path="/credentials" element={<CredentialsPage />} />
+                          <Route element={<ProtectedRoute canAccess={canViewMcpRegistry} waitForCapabilities={false} />}>
+                            <Route path="/servers" element={<ServersPage />} />
                           </Route>
-                        ))}
-                      </Route>
-                    </Route>
+                          <Route path="/mcp-endpoints" element={<McpEndpointsPage />} />
+                          <Route path="/mcp-aggregates" element={<McpAggregatesPage />} />
+                          <Route path="/groups" element={<Navigate to="/mcp-aggregates" replace />} />
+                          <Route path="/setup" element={<SetupPage />} />
+                          <Route path="/mcp/single/:serverName/setup" element={<SetupPage />} />
+                          <Route path="/mcp/group/:ownerName/:groupSlug/setup" element={<SetupPage />} />
+                          <Route path="/mcp/smart/:smartKey/setup" element={<SetupPage />} />
+                          <Route path="/mcp/all/setup" element={<SetupPage />} />
+                          <Route element={<ProtectedRoute canAccess={canViewPrompts} waitForCapabilities={false} />}>
+                            <Route path="/prompts" element={<PromptsPage />} />
+                          </Route>
+                          <Route element={<ProtectedRoute canAccess={canViewResources} waitForCapabilities={false} />}>
+                            <Route path="/resources" element={<ResourcesPage />} />
+                          </Route>
+                          <Route element={<ProtectedRoute canAccess={canViewMarket} waitForCapabilities={false} />}>
+                            <Route path="/market" element={<MarketPage />} />
+                            <Route path="/market/:serverName" element={<MarketPage />} />
+                          </Route>
+                          {/* Legacy cloud routes redirect to the local market page */}
+                          <Route path="/cloud" element={<Navigate to="/market" replace />} />
+                          <Route path="/cloud/:serverName" element={<CloudRedirect />} />
+                          <Route path="/settings" element={<SettingsPage />} />
 
-                    {/* Fallback redirect */}
-                    <Route path="*" element={<Navigate to="/" />} />
-                  </Routes>
-                </Router>
-              </SettingsProvider>
-            </ToastProvider>
-          </GroupProvider>
-        </ServerProvider>
-      </AuthProvider>
+                          {/* Admin / permission-gated routes */}
+                          <Route element={<ProtectedRoute canAccess={canManageSkills} />}>
+                            <Route path="/skills" element={<SkillsPage />} />
+                          </Route>
+                          <Route element={<ProtectedRoute canAccess={canManageUsers} />}>
+                            <Route path="/users" element={<UsersPage />} />
+                          </Route>
+                          <Route element={<ProtectedRoute canAccess={canViewSystemLogs} />}>
+                            <Route path="/logs" element={<LogsPage />} />
+                          </Route>
+                          <Route element={<ProtectedRoute canAccess={canViewActivity} />}>
+                            <Route path="/activity" element={<ActivityPage />} />
+                          </Route>
+                          <Route element={<ProtectedRoute canAccess={canViewAudit} />}>
+                            <Route path="/audit" element={<AuditPage />} />
+                          </Route>
+
+                          {/* Routes registered by optional frontend extensions */}
+                          {extensionRoutes.map((route) => (
+                            <Route
+                              key={`extension:${route.path}`}
+                              element={<ProtectedRoute canAccess={route.canAccess} />}
+                            >
+                              <Route path={route.path} element={<route.component />} />
+                            </Route>
+                          ))}
+                        </Route>
+                      </Route>
+
+                      {/* Fallback redirect */}
+                      <Route path="*" element={<Navigate to="/" />} />
+                    </Routes>
+                  </Router>
+                </SettingsProvider>
+              </ToastProvider>
+            </GroupProvider>
+          </ServerProvider>
+        </AuthProvider>
+      </FontProvider>
     </ThemeProvider>
   );
 }

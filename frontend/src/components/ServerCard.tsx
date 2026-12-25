@@ -854,7 +854,7 @@ const ServerCard = ({
             <div className="hub-server-card-id-lines min-w-0">
               <div className="hub-server-card-id-grid">
                 <span
-                  className="hub-mono hub-server-card-id-name hub-truncate-tip"
+                  className="font-sans font-medium hub-server-card-id-name hub-truncate-tip"
                   data-tip={server.config?.displayName ? `${server.config.displayName} (${server.name})` : server.name}
                   style={{
                     fontSize: 13.5,

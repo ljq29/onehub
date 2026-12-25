@@ -169,7 +169,15 @@
     "title": "Giao diện",
     "light": "Sáng",
     "dark": "Tối",
-    "system": "Hệ thống"
+    "system": "Hệ thống",
+    "font": {
+    "sansLabel": "Phông chữ giao diện (không chân)",
+    "sansDescription": "Dùng cho tiêu đề, văn bản, nút và tên hiển thị máy chủ. Mặc định là Inter.",
+    "monoLabel": "Phông chữ độ rộng cố định",
+    "monoDescription": "Dùng cho mã, nhật ký, JSON và phiên bản; tiếng Trung dùng phông chữ hệ thống.",
+    "followTheme": "Mặc định của chủ đề",
+    "followSystem": "Hệ thống"
+    }
   },
   "auth": {
     "user": "Người dùng",

@@ -169,7 +169,15 @@
     "title": "主题",
     "light": "浅色",
     "dark": "深色",
-    "system": "系统"
+    "system": "系统",
+    "font": {
+    "sansLabel": "界面字体（无衬线）",
+    "sansDescription": "用于标题、正文、按钮和服务器显示名称，默认使用 Inter。",
+    "monoLabel": "等宽字体",
+    "monoDescription": "用于代码、日志、JSON 和版本号；中文自动回退到系统中文字体。",
+    "followTheme": "主题默认",
+    "followSystem": "跟随系统"
+    }
   },
   "auth": {
     "user": "用户",

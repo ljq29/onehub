@@ -169,7 +169,15 @@
     "title": "Thème",
     "light": "Clair",
     "dark": "Sombre",
-    "system": "Système"
+    "system": "Système",
+    "font": {
+    "sansLabel": "Police d'interface (sans serif)",
+    "sansDescription": "Utilisée pour les titres, le texte, les boutons et les noms affichés des serveurs. Par défaut : Inter.",
+    "monoLabel": "Police à chasse fixe",
+    "monoDescription": "Utilisée pour le code, les journaux, le JSON et les versions ; repli CJK du système.",
+    "followTheme": "Défaut du thème",
+    "followSystem": "Système"
+    }
   },
   "auth": {
     "user": "Utilisateur",

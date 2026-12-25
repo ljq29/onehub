@@ -169,7 +169,15 @@
     "title": "Theme",
     "light": "Light",
     "dark": "Dark",
-    "system": "System"
+    "system": "System",
+    "font": {
+    "sansLabel": "Interface font (sans-serif)",
+    "sansDescription": "Used for headings, body text, buttons, and server display names. Default is Inter.",
+    "monoLabel": "Code font (monospace)",
+    "monoDescription": "Used for code, logs, JSON, and versions; Chinese text falls back to system CJK fonts.",
+    "followTheme": "Theme default",
+    "followSystem": "System"
+    }
   },
   "auth": {
     "user": "User",

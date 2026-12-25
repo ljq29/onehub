@@ -169,7 +169,15 @@
     "title": "Tema",
     "light": "Claro",
     "dark": "Oscuro",
-    "system": "Sistema"
+    "system": "Sistema",
+    "font": {
+    "sansLabel": "Fuente de interfaz (sin serif)",
+    "sansDescription": "Se usa en títulos, texto, botones y nombres mostrados de servidores. Por defecto es Inter.",
+    "monoLabel": "Fuente monoespaciada",
+    "monoDescription": "Se usa en código, registros, JSON y versiones; el chino usa la fuente del sistema.",
+    "followTheme": "Predeterminada del tema",
+    "followSystem": "Sistema"
+    }
   },
   "auth": {
     "user": "Usuario",

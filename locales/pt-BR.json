@@ -156,7 +156,15 @@
     "title": "Tema",
     "light": "Claro",
     "dark": "Escuro",
-    "system": "Do sistema"
+    "system": "Do sistema",
+    "font": {
+    "sansLabel": "Fonte da interface (sem serifa)",
+    "sansDescription": "Usada em títulos, textos, botões e nomes exibidos de servidores. Padrão: Inter.",
+    "monoLabel": "Fonte monoespaçada",
+    "monoDescription": "Usada em código, logs, JSON e versões; chinês usa a fonte do sistema.",
+    "followTheme": "Padrão do tema",
+    "followSystem": "Sistema"
+    }
   },
   "auth": {
     "createAccount": "Criar conta",

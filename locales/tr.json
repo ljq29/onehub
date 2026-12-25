@@ -169,7 +169,15 @@
     "title": "Tema",
     "light": "Açık",
     "dark": "Koyu",
-    "system": "Sistem"
+    "system": "Sistem",
+    "font": {
+    "sansLabel": "Arayüz yazı tipi (serifsiz)",
+    "sansDescription": "Başlıklar, metin, düğmeler ve sunucu görünen adları için kullanılır. Varsayılan: Inter.",
+    "monoLabel": "Eş aralıklı yazı tipi",
+    "monoDescription": "Kod, günlükler, JSON ve sürümler için kullanılır; Çince sistem yazı tipine düşer.",
+    "followTheme": "Tema varsayılanı",
+    "followSystem": "Sistem"
+    }
   },
   "auth": {
     "user": "Kullanıcı",
