@@ -816,7 +816,7 @@ const normalizeServerSandbox = (value: unknown): ServerConfig['sandbox'] => {
 export const normalizeServerConfigForPersistence = (config: ServerConfig): ServerConfig => {
   const normalizedType = inferServerType(config);
   resolveUpstreamProtocolMode({ ...config, type: normalizedType });
-  if (config.displayName !== undefined && typeof config.displayName !== 'string') {
+  if (config.displayName != null && typeof config.displayName !== 'string') {
     throw new ServerConfigValidationError('displayName must be a string');
   }
   const displayName = trimToUndefined(config.displayName);
@@ -978,7 +978,7 @@ export const normalizeServerConfigForPersistence = (config: ServerConfig): Serve
   // the key out of the object so a DAO update cannot null the column.
   if (tools === undefined) delete (normalized as unknown as Record<string, unknown>).tools;
   if (staging === undefined) delete (normalized as unknown as Record<string, unknown>).staging;
-  if (config.displayName === undefined) delete normalized.displayName;
+  if (config.displayName == null) delete normalized.displayName;
   else normalized.displayName = displayName;
 
   // An explicit `tools: undefined` / `staging: undefined` must normalize to an

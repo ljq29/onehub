@@ -83,11 +83,13 @@ const processTreeRssMb = (rootPid) => {
   return Math.round((pages * pageSize) / (1024 * 1024) * 10) / 10;
 };
 
+const isRootUser = () => typeof process.getuid !== 'function' || process.getuid() === 0;
+
 const ensureOwnedDir = (dir, uid, gid, mode = 0o700) => {
   fs.mkdirSync(dir, { recursive: true, mode });
   const st = fs.statSync(dir);
   if ((st.mode & 0o7777) !== mode) fs.chmodSync(dir, mode);
-  if (st.uid !== uid || st.gid !== gid) fs.chownSync(dir, uid, gid);
+  if (isRootUser() && (st.uid !== uid || st.gid !== gid)) fs.chownSync(dir, uid, gid);
 };
 
 function createAgent(options = {}) {
@@ -320,8 +322,7 @@ function createAgent(options = {}) {
         '/bin/sh',
         ['-c', 'cd -- "$1" && shift && exec "$@"', 'onehub-launcher', cwd, command, ...args],
         {
-          uid,
-          gid,
+          ...(isRootUser() ? { uid, gid } : {}),
           env: childEnv,
           cwd: '/',
           detached: true,
