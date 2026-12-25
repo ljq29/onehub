@@ -619,7 +619,12 @@
     "latestCheckSchedule": "每 1 小时串行检查一次并缓存",
     "copySpec": "复制包参数",
     "reinstallRefresh": "重新安装 / 刷新缓存",
-    "resourcePillNoLimitTitle": "进程 RSS {{used}} MiB · 无独立内存上限（与同一运行环境内其他服务共享）"
+    "resourcePillNoLimitTitle": "进程 RSS {{used}} MiB · 无独立内存上限（与同一运行环境内其他服务共享）",
+    "quickPasteTitle": "快速粘贴 / 自动填充",
+    "quickPasteApply": "解析并填充",
+    "quickPasteHint": "可粘贴中文名称键名或 displayName，内部标识会自动生成",
+    "displayName": "显示名称",
+    "displayNamePlaceholder": "例如：网页搜索（支持中文）"
   },
   "status": {
     "requestScoped": "按请求连接",
@@ -728,7 +733,8 @@
     "viewAll": "查看全部",
     "docs": "文档",
     "all": "全部",
-    "reset": "重置"
+    "reset": "重置",
+    "error": "操作失败"
   },
   "clientConfig": {
     "marketplaceButton": "插件市场",

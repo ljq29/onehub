@@ -15,9 +15,16 @@ module.exports = {
         tsconfig: './tsconfig.test.json',
       },
     ],
-    // jose ships ESM only; compile it to CommonJS for the Jest runtime. The
-    // separators are a class because Jest matches Windows paths with backslashes.
+    // jose, openid-client and oauth4webapi ship ESM only; compile them to
+    // CommonJS for the Jest runtime. The separators are a class because Jest
+    // matches Windows paths with backslashes.
     '^.+[\\\\/]node_modules[\\\\/]jose[\\\\/]dist[\\\\/].+\\.js$': [
+      'ts-jest',
+      {
+        tsconfig: { allowJs: true, module: 'commonjs', target: 'ES2022', isolatedModules: true },
+      },
+    ],
+    '^.+[\\\\/]node_modules[\\\\/].+[\\\\/](openid-client|oauth4webapi)[\\\\/]build[\\\\/].+\\.js$': [
       'ts-jest',
       {
         tsconfig: { allowJs: true, module: 'commonjs', target: 'ES2022', isolatedModules: true },

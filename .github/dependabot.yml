@@ -9,6 +9,10 @@ updates:
     directory: '/' # Location of package manifests
     schedule:
       interval: 'monthly'
+    ignore:
+      # Pinned by patchedDependencies (patches/@modelcontextprotocol__client@2.1.0.patch);
+      # upgrade manually together with the patch file.
+      - dependency-name: '@modelcontextprotocol/client'
   - package-ecosystem: 'github-actions'
     directory: '/'
     schedule:

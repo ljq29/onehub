@@ -575,7 +575,12 @@
     "latestCheckSchedule": "Checked serially and cached every hour",
     "copySpec": "Copy package spec",
     "reinstallRefresh": "Reinstall / refresh cache",
-    "resourcePillNoLimitTitle": "RSS del proceso {{used}} MiB · sin límite de memoria dedicado (compartido con otros servicios del mismo entorno)"
+    "resourcePillNoLimitTitle": "RSS del proceso {{used}} MiB · sin límite de memoria dedicado (compartido con otros servicios del mismo entorno)",
+    "quickPasteTitle": "Pegado rápido / autocompletar",
+    "quickPasteApply": "Analizar y rellenar",
+    "quickPasteHint": "Pega un nombre de clave o displayName; el identificador interno se genera automáticamente",
+    "displayName": "Nombre visible",
+    "displayNamePlaceholder": "Ej.: Búsqueda web"
   },
   "status": {
     "requestScoped": "Conexión por solicitud",
@@ -682,7 +687,8 @@
     "viewAll": "Ver todo",
     "docs": "Documentación",
     "all": "Todos",
-    "reset": "Restablecer"
+    "reset": "Restablecer",
+    "error": "Error"
   },
   "clientConfig": {
     "marketplaceButton": "Mercado de plugins",

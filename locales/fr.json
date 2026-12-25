@@ -575,7 +575,12 @@
     "latestCheckSchedule": "Checked serially and cached every hour",
     "copySpec": "Copy package spec",
     "reinstallRefresh": "Reinstall / refresh cache",
-    "resourcePillNoLimitTitle": "RSS du processus {{used}} Mio · aucune limite de mémoire dédiée (partagée avec les autres services du même environnement)"
+    "resourcePillNoLimitTitle": "RSS du processus {{used}} Mio · aucune limite de mémoire dédiée (partagée avec les autres services du même environnement)",
+    "quickPasteTitle": "Collage rapide / remplissage automatique",
+    "quickPasteApply": "Analyser et remplir",
+    "quickPasteHint": "Collez une clé ou un displayName ; l’identifiant interne est généré automatiquement",
+    "displayName": "Nom affiché",
+    "displayNamePlaceholder": "Ex. : Recherche web"
   },
   "status": {
     "requestScoped": "Connexion par requête",
@@ -683,7 +688,8 @@
     "viewAll": "Voir tout",
     "docs": "Docs",
     "all": "Tout",
-    "reset": "Réinitialiser"
+    "reset": "Réinitialiser",
+    "error": "Erreur"
   },
   "clientConfig": {
     "marketplaceButton": "Catalogue de plugins",

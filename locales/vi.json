@@ -575,7 +575,12 @@
     "latestCheckSchedule": "Checked serially and cached every hour",
     "copySpec": "Copy package spec",
     "reinstallRefresh": "Reinstall / refresh cache",
-    "resourcePillNoLimitTitle": "RSS tiến trình {{used}} MiB · không có giới hạn bộ nhớ riêng (dùng chung với các dịch vụ khác trong cùng môi trường)"
+    "resourcePillNoLimitTitle": "RSS tiến trình {{used}} MiB · không có giới hạn bộ nhớ riêng (dùng chung với các dịch vụ khác trong cùng môi trường)",
+    "quickPasteTitle": "Dán nhanh / tự động điền",
+    "quickPasteApply": "Phân tích và điền",
+    "quickPasteHint": "Dán tên khóa hoặc displayName; định danh nội bộ sẽ được tạo tự động",
+    "displayName": "Tên hiển thị",
+    "displayNamePlaceholder": "Ví dụ: Tìm kiếm web"
   },
   "status": {
     "requestScoped": "Kết nối theo yêu cầu",
@@ -682,7 +687,8 @@
     "viewAll": "Xem tất cả",
     "docs": "Tài liệu",
     "all": "Tất cả",
-    "reset": "Đặt lại"
+    "reset": "Đặt lại",
+    "error": "Lỗi"
   },
   "clientConfig": {
     "marketplaceButton": "Kho plugin",

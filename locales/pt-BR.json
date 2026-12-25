@@ -562,7 +562,12 @@
     "latestCheckSchedule": "Checked serially and cached every hour",
     "copySpec": "Copy package spec",
     "reinstallRefresh": "Reinstall / refresh cache",
-    "resourcePillNoLimitTitle": "RSS do processo {{used}} MiB · sem limite de memória dedicado (compartilhado com outros serviços no mesmo ambiente)"
+    "resourcePillNoLimitTitle": "RSS do processo {{used}} MiB · sem limite de memória dedicado (compartilhado com outros serviços no mesmo ambiente)",
+    "quickPasteTitle": "Colagem rápida / preenchimento automático",
+    "quickPasteApply": "Analisar e preencher",
+    "quickPasteHint": "Cole um nome de chave ou displayName; o identificador interno é gerado automaticamente",
+    "displayName": "Nome de exibição",
+    "displayNamePlaceholder": "Ex.: Busca na web"
   },
   "status": {
     "sleeping": "Em espera",
@@ -669,7 +674,8 @@
     "countEntry_few": "registros",
     "countEntry_many": "registros",
     "countEntry_other": "registros",
-    "loading": "Carregando..."
+    "loading": "Carregando...",
+    "error": "Erro"
   },
   "clientConfig": {
     "marketplaceButton": "Marketplace",

@@ -575,7 +575,12 @@
     "latestCheckSchedule": "Checked serially and cached every hour",
     "copySpec": "Copy package spec",
     "reinstallRefresh": "Reinstall / refresh cache",
-    "resourcePillNoLimitTitle": "Süreç RSS {{used}} MiB · özel bellek sınırı yok (aynı çalışma ortamındaki diğer hizmetlerle paylaşılır)"
+    "resourcePillNoLimitTitle": "Süreç RSS {{used}} MiB · özel bellek sınırı yok (aynı çalışma ortamındaki diğer hizmetlerle paylaşılır)",
+    "quickPasteTitle": "Hızlı yapıştırma / otomatik doldurma",
+    "quickPasteApply": "Ayrıştır ve doldur",
+    "quickPasteHint": "Bir anahtar adı veya displayName yapıştırın; dahili tanımlayıcı otomatik oluşturulur",
+    "displayName": "Görünen ad",
+    "displayNamePlaceholder": "Örn.: Web Araması"
   },
   "status": {
     "requestScoped": "İstek başına bağlantı",
@@ -683,7 +688,8 @@
     "viewAll": "Tümünü gör",
     "docs": "Belgeler",
     "all": "Tümü",
-    "reset": "Sıfırla"
+    "reset": "Sıfırla",
+    "error": "Hata"
   },
   "clientConfig": {
     "marketplaceButton": "Eklenti pazarı",

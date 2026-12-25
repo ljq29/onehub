@@ -619,7 +619,12 @@
     "latestCheckSchedule": "Checked serially and cached every hour",
     "copySpec": "Copy package spec",
     "reinstallRefresh": "Reinstall / refresh cache",
-    "resourcePillNoLimitTitle": "Process RSS {{used}} MiB · no dedicated memory limit (shared with other services in the same runtime)"
+    "resourcePillNoLimitTitle": "Process RSS {{used}} MiB · no dedicated memory limit (shared with other services in the same runtime)",
+    "quickPasteTitle": "Quick Paste / Auto-fill",
+    "quickPasteApply": "Parse and fill",
+    "quickPasteHint": "Paste a key name or displayName; the internal identifier is generated automatically",
+    "displayName": "Display name",
+    "displayNamePlaceholder": "e.g., Web Search"
   },
   "status": {
     "requestScoped": "Per-request connection",
@@ -726,7 +731,8 @@
     "viewAll": "View all",
     "docs": "Docs",
     "all": "All",
-    "reset": "Reset"
+    "reset": "Reset",
+    "error": "Error"
   },
   "clientConfig": {
     "marketplaceButton": "Marketplace",
