@@ -1,0 +1,23 @@
+export interface McpEventsSettings {
+  enabled: boolean;
+  preserveEventNames?: boolean;
+  authorizationUrl: string;
+  serverIds: string[];
+  relayUrl: string;
+  streamServerIds?: string[];
+  bridgeServerIds?: string[];
+  relayServerIds: string[];
+  callbackOrigins: string[];
+  chatgptCallbackOrigins: string[];
+  maxTtlMs: number;
+}
+
+export interface McpEventSubscriptionSummary {
+  id: string;
+  event: string;
+  group: string;
+  server: string;
+  streamStatus?: 'connecting' | 'online' | 'reconnecting';
+  delivery?: 'push' | 'webhook';
+  expiresAt: number;
+}

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Verify OneHub Image"
+  short_description: "Verify OneHub images, upgrades and rollback"
+  default_prompt: "Use $verify-onehub-image to test the OneHub edge image locally."

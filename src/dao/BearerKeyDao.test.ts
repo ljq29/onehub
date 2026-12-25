@@ -1,0 +1,132 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { BearerKeyDaoImpl } from './BearerKeyDao.js';
+import { clearSettingsCache } from '../config/index.js';
+import { hashBearerToken, maskBearerKey } from '../utils/bearerKeyToken.js';
+
+describe('BearerKeyDaoImpl token hashing', () => {
+  let settingsPath: string;
+  const original = process.env.ONEHUB_SETTING_PATH;
+  const read = () => JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
+  const base = { name: 'k', enabled: true, kind: 'system' as const, accessType: 'all' as const };
+
+  beforeEach(() => {
+    settingsPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'bearer-')), 'settings.json');
+    process.env.ONEHUB_SETTING_PATH = settingsPath;
+    fs.writeFileSync(settingsPath, JSON.stringify({ mcpServers: {}, bearerKeys: [] }));
+    clearSettingsCache();
+  });
+  afterAll(() => {
+    process.env.ONEHUB_SETTING_PATH = original;
+  });
+
+  it('stores only the hash and prefix, returns the raw token once, and finds by token', async () => {
+    const dao = new BearerKeyDaoImpl();
+    const created = await dao.create({ ...base, token: 'onehub_secret123' });
+
+    expect(created.token).toBe('onehub_secret123');
+    const stored = read().bearerKeys[0];
+    expect(stored.token).toBeUndefined();
+    expect(stored.tokenHash).toBe(hashBearerToken('onehub_secret123'));
+    expect(JSON.stringify(read())).not.toContain('secret123');
+
+    expect((await dao.findByToken('onehub_secret123'))?.id).toBe(created.id);
+    expect(await dao.findByToken('onehub_secret124')).toBeUndefined();
+    expect(maskBearerKey((await dao.findById(created.id))!)).toBe('onehu...');
+  });
+
+  it('treats a stored non-boolean enabled as disabled', async () => {
+    fs.writeFileSync(
+      settingsPath,
+      JSON.stringify({
+        mcpServers: {},
+        bearerKeys: [
+          { id: 'string-false', ...base, enabled: 'false', token: 'onehub_stringfalse' },
+          { id: 'string-true', ...base, enabled: 'true', token: 'onehub_stringtrue' },
+          { id: 'one', ...base, enabled: 1, token: 'onehub_one' },
+          { id: 'missing', name: 'k', kind: 'system', accessType: 'all', token: 'onehub_missing' },
+          { id: 'on', ...base, enabled: true, token: 'onehub_on' },
+        ],
+      }),
+    );
+    clearSettingsCache();
+    const dao = new BearerKeyDaoImpl();
+
+    expect((await dao.findEnabled()).map((key) => key.id)).toEqual(['on']);
+    expect((await dao.findById('string-false'))?.enabled).toBe(false);
+    expect((await dao.findAll()).map((key) => key.enabled)).toEqual([
+      false,
+      false,
+      false,
+      false,
+      true,
+    ]);
+  });
+
+  it('rewrites excluded server names when a server is renamed', async () => {
+    const dao = new BearerKeyDaoImpl();
+    await dao.create({
+      ...base,
+      accessType: 'exclude',
+      token: 'onehub_exclude123',
+      allowedServers: ['keep-server'],
+      excludedServers: ['old-server'],
+      excludedGroups: ['blocked-group'],
+    });
+
+    expect(await dao.updateServerName('old-server', 'new-server')).toBe(1);
+
+    const stored = (await dao.findAll())[0];
+    expect(stored.excludedServers).toEqual(['new-server']);
+    expect(stored.excludedGroups).toEqual(['blocked-group']);
+    expect(stored.allowedServers).toEqual(['keep-server']);
+  });
+
+  it('hashes legacy plaintext keys without breaking them', async () => {
+    fs.writeFileSync(
+      settingsPath,
+      JSON.stringify({
+        mcpServers: {},
+        bearerKeys: [{ id: '1', ...base, token: 'legacy-token-value' }],
+      }),
+    );
+    clearSettingsCache();
+    const dao = new BearerKeyDaoImpl();
+
+    expect((await dao.findByToken('legacy-token-value'))?.id).toBe('1'); // before migration
+    expect(await dao.hashLegacyTokens()).toBe(1);
+    expect(await dao.hashLegacyTokens()).toBe(0);
+    expect(JSON.stringify(read())).not.toContain('legacy-token-value');
+    expect((await dao.findByToken('legacy-token-value'))?.id).toBe('1'); // after migration
+  });
+
+  it('does not leave the legacy routing.bearerAuthKey behind', async () => {
+    fs.writeFileSync(
+      settingsPath,
+      JSON.stringify({
+        mcpServers: {},
+        systemConfig: { routing: { enableBearerAuth: true, bearerAuthKey: 'old-routing-key' } },
+      }),
+    );
+    clearSettingsCache();
+    const dao = new BearerKeyDaoImpl();
+
+    expect((await dao.findByToken('old-routing-key'))?.name).toBe('default');
+    expect(JSON.stringify(read())).not.toContain('old-routing-key');
+  });
+
+  it('clears a legacy routing.bearerAuthKey left by an older version at startup', async () => {
+    fs.writeFileSync(
+      settingsPath,
+      JSON.stringify({
+        mcpServers: {},
+        bearerKeys: [],
+        systemConfig: { routing: { bearerAuthKey: 'left-behind-key' } },
+      }),
+    );
+    clearSettingsCache();
+    await new BearerKeyDaoImpl().hashLegacyTokens();
+    expect(JSON.stringify(read())).not.toContain('left-behind-key');
+  });
+});

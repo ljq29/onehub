@@ -1,0 +1,38 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: onehub
+  annotations:
+    traefik.ingress.kubernetes.io/service.nativelb: 'false'
+    traefik.ingress.kubernetes.io/service.sticky.cookie: 'true'
+    traefik.ingress.kubernetes.io/service.sticky.cookie.name: onehub_affinity
+    traefik.ingress.kubernetes.io/service.sticky.cookie.secure: 'true'
+    traefik.ingress.kubernetes.io/service.sticky.cookie.httponly: 'true'
+spec:
+  selector:
+    app.kubernetes.io/name: onehub
+  ports:
+    - { name: http, port: 80, targetPort: http }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: onehub
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: 'true'
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: [onehub.example.com]
+      secretName: onehub-tls
+  rules:
+    - host: onehub.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: onehub
+                port: { name: http }

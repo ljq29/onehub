@@ -1,0 +1,252 @@
+---
+title: 'CLI'
+description: 'Manage a running onehub instance and call MCP tools from the terminal'
+---
+
+## Overview
+
+The `onehub` binary doubles as a CLI for the running hub. Invoke `onehub` with no arguments to start the server (the original behavior); pass a subcommand to drive a remote (or local) hub over its HTTP API.
+
+```bash
+onehub --help                    # list every subcommand
+onehub <command> [options]       # run a CLI command
+onehub                            # legacy: start the server (unchanged)
+```
+
+The CLI ships with the same npm package as the server — there's nothing extra to install.
+
+## Logging in
+
+```bash
+onehub login --url http://localhost:3000 --username admin --password ********
+```
+
+A JWT is cached in an XDG-compliant credentials file with `0600` permissions:
+
+- macOS/Linux: `$XDG_DATA_HOME/onehub/credentials.json` (default `~/.local/share/onehub/credentials.json`)
+- Legacy: `~/.onehub/credentials.json` is still honored when it already exists
+
+Multiple **profiles** are supported, so a single shell can target `staging`, `prod`, etc. side-by-side:
+
+```bash
+onehub login --profile staging --url https://staging.hub.example
+onehub config use prod
+onehub config list
+```
+
+You can also bypass the credentials file entirely:
+
+| Override | Where it comes from |
+| -------- | ------------------- |
+| `--url`, `--token`, `--bearer` flags | per-command |
+| `ONEHUB_URL`, `ONEHUB_TOKEN`, `ONEHUB_TOKEN_KIND` env | shell session / CI |
+| Active profile in `credentials.json` | default |
+
+Resolution order: flag → environment variable → active profile.
+
+## Global options
+
+| Option | Purpose |
+| ------ | ------- |
+| `--url <url>` | Override the active profile's base URL |
+| `--token <token>` | Override the active profile's token |
+| `--bearer` | Treat `--token` as a bearer key (default is JWT via `x-auth-token`) |
+| `--profile <name>` | Pick a saved profile other than `current` |
+| `--json` | Print JSON instead of human-friendly tables |
+| `--debug` | Print stack traces on error |
+
+Global options can go before or after the command. Two subcommands define a flag with the same name, and there the flag after the subcommand belongs to it: `servers add <name> --url <url>` sets the new server's URL and `config set-token <token> --bearer` stores a bearer key. To override the hub URL for `servers add`, put `--url` before `servers`.
+
+## Commands
+
+### `servers`
+
+```bash
+onehub servers list
+onehub servers get <name>
+
+# Add from a JSON file:
+onehub servers add fetch --from-file ./fetch.json
+
+# Or inline (--arg / --env can repeat):
+onehub servers add fetch \
+  --type stdio --command uvx \
+  --arg mcp-server-fetch \
+  --env USER_AGENT=onehub
+
+onehub servers remove fetch
+onehub servers toggle fetch --on
+onehub servers reload fetch
+```
+
+### `groups`
+
+```bash
+onehub groups list
+onehub groups add dev --description "developer tools"
+onehub groups add-server dev fetch
+onehub groups remove-server dev fetch
+onehub groups remove dev
+```
+
+`<group>` accepts either the UUID or the human-readable name; the CLI resolves the name to an id by listing groups first.
+
+With `--json`, `servers remove`, `servers toggle`, `servers reload`, `servers reinstall`, `groups remove`, `groups add-server` and `groups remove-server` print the full API response on success. For example, `onehub servers reload fetch --json | jq -r '.message'` prints the hub's confirmation. Group commands omit the preliminary group lookup from the output.
+
+### `keys`
+
+Manage bearer keys. Admins manage system-level and user-level keys; ordinary users manage their own
+user-level keys. To scope a personal key to servers, use `--access-type servers --servers calendar,docs` when creating it as an ordinary user and connect clients to the shared `/mcp` endpoint.
+
+```bash
+onehub keys list
+onehub keys create --name ci --access-type all
+onehub keys create --name dev-only --access-type groups --groups dev,staging
+onehub keys delete <id>
+```
+
+The hub-generated token is printed once on `create` — copy it before navigating away.
+
+### `tools` — discover what to call
+
+`tools` is the agent-friendly index for `call`: it answers **what tools exist, what params each one takes, which server hosts it** without having to hand-parse `servers list` JSON.
+
+```bash
+# Flat list of every tool across every connected server.
+onehub tools list
+onehub tools list --json                       # machine-readable, no schemas
+onehub tools list --schema --json              # include each tool's inputSchema
+onehub tools list --server fetch               # scope to one server
+onehub tools list --enabled-only
+
+# Inspect one tool: description, parameter table, full input schema, sample command.
+onehub tools get fetch_url
+onehub tools get fetch_url --server fetch      # disambiguate when two servers expose the same name
+onehub tools schema fetch_url                  # alias for `get`
+```
+
+The `tools get` text view prints a parameter table marking which keys are `required`, followed by the full JSON schema and a ready-to-paste `onehub call ...` example with the required params filled in.
+
+### `call`
+
+Call an MCP tool against the active profile's hub. By default `/mcp/$smart` is used so smart routing picks the right tool. The recommended agent workflow is **`tools list` → `tools get` → `call`**.
+
+```bash
+# 1. Find a tool
+onehub tools list --json | jq '.[] | select(.name | contains("fetch"))'
+
+# 2. Check its schema
+onehub tools get fetch_url --json | jq '.inputSchema'
+
+# 3. Call it
+onehub call fetch_url url=https://example.com timeout=30
+onehub call fetch_url url=https://example.com --server fetch        # pin to a specific server
+onehub call my_tool --group dev nested='{"a":1}'
+onehub call my_tool --params-json '{"deep":{"v":1}}'
+```
+
+Routing precedence inside `call`: `--smart` > `--server <name>` > `--group <name>` > default (`$smart`). All three resolve to the same `/mcp/<slug>` endpoint; `--server` is the natural pair for `tools list`/`tools get` output.
+
+`--params-json` takes a JSON object. Use `{}` to call a tool with no arguments. An empty string is invalid, even if you also supplied `key=value` arguments.
+
+Unless you use `--params-json`, every positional tool argument must use `key=value`. The CLI reports a usage error instead of calling the tool if an argument is malformed.
+
+`key=value` argument coercion:
+
+| Form | Result |
+| ---- | ------ |
+| `n=42`, `f=1.5` | number |
+| `b=true`, `b=false` | boolean |
+| `x=null` | `null` |
+| `obj='{"a":1}'`, `arr='[1,2]'` | parsed JSON |
+| `payload=@./body.json` | JSON loaded from file |
+| `phone=0123` | preserved as the string `"0123"` (leading-zero protection) |
+| `id=12345678901234567890`, `x=1e400`, `x=1e-400` | preserved as a string, because the JSON number sent would not match what was typed (a large integer is rounded or serialized with different digits, overflow is sent as `null`, underflow as `0`) |
+| `v='"42"'` | the string `"42"` (explicit JSON string) |
+| anything else | string |
+
+The forms are shown as typed in a POSIX shell. The shell removes unescaped quotes before `onehub` sees the argument, so `v="42"` arrives as `v=42` (the number `42`) and `obj={"a":1}` arrives as `obj={a:1}` (not valid JSON, so a string). Wrap JSON and explicit strings in single quotes, or escape the double quotes (`v=\"42\"`).
+
+Pass `--no-coerce` to treat every value as a string.
+
+### `export`
+
+Download `mcp_settings.json` from the running hub.
+
+```bash
+onehub export --out backup.json
+onehub export > backup.json
+```
+
+### `discover` / `install` (marketplace)
+
+When the hub has `systemConfig.discovery.enabled = true`, the CLI can browse the public marketplace and install servers into your own hub or directly into a client-side config file.
+
+```bash
+# Browse the active profile's hub
+onehub discover --search github --limit 10
+onehub discover info amap-maps
+onehub discover categories
+onehub discover tags
+
+# Install into the active hub (POST /api/servers)
+onehub install amap-maps --env AMAP_MAPS_API_KEY=...
+
+# Install from a different hub into the active one
+onehub install some-server --remote https://hub.example.com --yes
+
+# Dry-run: just print the mcpServers snippet
+onehub install amap-maps --dry-run
+
+# Install into a Claude Desktop / OpenClaw-style config file
+onehub install amap-maps --to file --out ~/Library/Application\ Support/Claude/claude_desktop_config.json
+```
+
+Notes:
+
+- `--type` picks the installation method (`npm`, `docker`, `uvx`, `pip`, `binary`). If omitted, the hub picks the first available; if the requested type doesn't exist, the CLI lists the alternatives.
+- `--env KEY=VAL` (repeatable) injects environment values — both predeclared and additional keys are merged into the resulting `env` block.
+- `--to file` writes atomically (temp file + rename), so a crashed write can't corrupt your client config. An existing file keeps its permissions, so a `0600` config stays private.
+
+`onehub call` initializes an MCP session before invoking the tool, accepts JSON or SSE responses, and closes the session after the call. This supports both older sessionful hubs and current hubs through their compatible Streamable HTTP endpoint.
+
+## Exit codes
+
+| Code | Meaning |
+| ---- | ------- |
+| `0` | Success |
+| `1` | Usage error (bad flag, missing argument, unauthorized state) |
+| `2` | API error (non-2xx response from the hub) |
+
+## Autonomous-agent recipe
+
+Every command supports `--json` and reads `ONEHUB_URL` / `ONEHUB_TOKEN`, so an agent can drive the entire discover → call loop from JSON:
+
+```bash
+export ONEHUB_URL=http://localhost:3000
+export ONEHUB_TOKEN=$JWT
+
+# 1. enumerate tools
+onehub tools list --json > tools.json
+
+# 2. pick one and read its schema
+onehub tools get fetch_url --json > schema.json
+
+# 3. build a payload from the schema and invoke
+onehub call fetch_url --params-json "$(jq -n '{url:"https://example.com"}')" --json
+```
+
+The `tools list --json` response is intentionally flat (`{server, serverStatus, name, description, enabled}`) so an agent can filter in one pass without traversing nested `servers[*].tools[*]`.
+
+## Scripting and CI
+
+The CLI is JSON-friendly: `--json` is honored by every command, and `ONEHUB_URL` / `ONEHUB_TOKEN` make it easy to skip the credentials file in CI.
+
+```bash
+export ONEHUB_URL=https://hub.example.com
+export ONEHUB_TOKEN=$CI_HUB_TOKEN
+
+onehub servers list --json | jq '.[] | select(.status != "connected") | .name'
+```
+
+For bearer-key auth in CI, add `ONEHUB_TOKEN_KIND=bearer` (or `--bearer`). Note that only system-level bearer keys with `accessType=all` authorize the `/api/*` management surface. Scoped system keys and user-level keys are for MCP transports only.

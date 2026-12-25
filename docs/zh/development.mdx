@@ -1,0 +1,29 @@
+---
+title: '开发指南'
+description: '搭建 OneHub 开发环境、了解系统架构并参与贡献'
+---
+
+<CardGroup cols={2}>
+  <Card title="开发入门" icon="rocket" href="/zh/development/getting-started">
+    克隆仓库、安装依赖、启动开发服务器，熟悉项目结构。
+  </Card>
+  <Card title="系统架构" icon="diagram-project" href="/zh/development/architecture">
+    了解 AppServer、服务层、文件与数据库存储模式，以及请求的处理流程。
+  </Card>
+  <Card title="嵌入向量的生命周期" icon="vector-square" href="/zh/development/embedding-lifecycle">
+    了解智能路由如何生成、存储和更新嵌入向量。
+  </Card>
+  <Card title="贡献指南" icon="code-pull-request" href="/zh/development/contributing">
+    查看代码风格、提交信息规范和拉取请求的审查流程。
+  </Card>
+</CardGroup>
+
+## 速查
+
+- **源码入口**：从 `src/server.ts` 中的 `AppServer` 和 `src/routes/index.ts` 中的 HTTP 路由开始阅读。参见[系统架构](/zh/development/architecture)。
+- **本地开发**：运行 `pnpm dev`，后端监听端口 3000，Vite 前端监听端口 5173。`frontend/vite.config.ts` 将 `/api`、`/mcp`、`/sse`、`/oauth` 和 `/health` 代理到后端。
+- **测试**：运行 `pnpm test` 执行 Jest 测试，测试文件位于 `src/**/*.test.ts` 和 `tests/`。
+- **代码检查与格式化**：分别运行 `pnpm lint` 和 `pnpm format`。
+- **存储**：默认使用文件 `mcp_settings.json`，也可以使用 PostgreSQL。参见[数据库配置](/zh/configuration/database-configuration)。
+
+部署方式、依赖和完整安装步骤见[安装指南](/zh/installation)。

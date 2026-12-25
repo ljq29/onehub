@@ -1,0 +1,714 @@
+---
+title: 'Group Management'
+description: 'Organize servers into logical groups for streamlined access control'
+---
+
+## Overview
+
+Group Management in OneHub allows you to organize your MCP servers into logical collections based on functionality, use case, or access requirements. This enables fine-grained control over which tools are available to different AI clients and users.
+
+## Core Concepts
+
+### Publish built-in prompts and resources
+
+Administrators can search for and select built-in prompts and resources in the **Prompts** and **Resources** tabs when creating or editing a group. The selection takes effect when you click **Create** or **Save**. Selecting a globally published item restricts it to this group. In the item editor, **Publish globally** retains legacy visibility. Turn it off to select groups. An empty selection publishes nowhere. Membership does not enable a paused item.
+
+The group card counts enabled built-ins available through MCP, including globally published items. Editor tab counts reflect the current selections, including unsaved changes. Manage group Skill assignments in the **Skills** tab of the editor.
+
+Group publication applies to MCP discovery and retrieval, including smart group routes. Authenticated dashboard and management API users retain catalog access. The item API accepts stable group IDs in `groupIds`, with `null` for global publication and `[]` for no groups.
+
+### What are Groups?
+
+Groups are named collections of MCP servers that can be accessed through dedicated endpoints. Instead of connecting to all servers at once, AI clients can connect to specific groups to access only relevant tools.
+
+### Benefits of Groups
+
+- **Focused Tool Access**: AI clients see only relevant tools for their use case
+- **Better Performance**: Reduced tool discovery overhead
+- **Enhanced Security**: Limit access to sensitive tools
+- **Improved Organization**: Logical separation of functionality
+- **Simplified Management**: Easier to manage related servers together
+
+## Creating Groups
+
+### Via Dashboard
+
+1. **Navigate to Groups Section**: Click "Groups" in the main navigation
+2. **Click "Create Group"**: Start the group creation process
+3. **Fill Group Details**:
+   - **Name**: Unique identifier for the group
+
+4. **Add Servers**: Select servers to include in the group
+
+### Bulk Capability Selection
+
+Expand a server in the group editor to search tools, prompts, or resources by name (resource URI) or description. Search is a case-insensitive substring match, not a glob or regular expression. **Select visible**, **Deselect visible**, and **Invert visible** affect only the filtered items; other selections stay unchanged.
+
+Tools also support explicit `readOnlyHint`, `destructiveHint`, and `idempotentHint` filters. Switch between the flat list and risk groups (Read/Create/Update/Delete/Other) for per-group counters and batch selection. Classification uses upstream hints and name heuristics as an editing aid, not a safety guarantee. Group actions also respect the current filters.
+
+These actions modify this group's selection only, not the server's global enabled state. Deselecting tools clears their Smart Routing pins. Editing an explicit subset stores a snapshot of tool names; it does not automatically select future tools. The existing whole-section **Select All** retains the dynamic `all` selection behavior.
+
+### Via API
+
+Create groups programmatically:
+
+```bash
+curl -X POST http://localhost:3000/api/groups \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer YOUR_JWT_TOKEN" \
+  -d '{
+    "name": "web-automation",
+    "servers": ["playwright", "fetch"]
+  }'
+```
+
+{/* ### Via Configuration File
+
+Define groups in your `mcp_settings.json`:
+
+```json
+{
+  "mcpServers": {
+    "fetch": { "command": "uvx", "args": ["mcp-server-fetch"] },
+    "playwright": { "command": "npx", "args": ["@playwright/mcp@latest"] },
+    "slack": { "command": "npx", "args": ["@modelcontextprotocol/server-slack"] }
+  },
+  "groups": {
+    "web-tools": {
+      "name": "web",
+      "servers": ["fetch", "playwright"],
+    },
+    "communication": {
+      "name": "communication",
+      "servers": ["slack"],
+    }
+  }
+}
+``` */}
+
+## Group Types and Use Cases
+
+<AccordionGroup>
+  <Accordion title="Web Automation Group">
+    **Purpose**: Browser automation and web scraping
+
+    **Servers**:
+    - `playwright`: Browser automation
+    - `fetch`: HTTP requests and web scraping
+    - `selenium`: Alternative browser automation
+
+    **Use Cases**:
+    - Automated testing
+    - Data collection
+    - Web monitoring
+    - Content analysis
+
+    **Endpoint**: `http://localhost:3000/mcp/web-automation`
+
+  </Accordion>
+
+  <Accordion title="Data Processing Group">
+    **Purpose**: Data manipulation and analysis
+
+    **Servers**:
+    - `sqlite`: Database operations
+    - `filesystem`: File operations
+    - `spreadsheet`: Excel/CSV processing
+
+    **Use Cases**:
+    - Data analysis
+    - Report generation
+    - File processing
+    - Database queries
+
+    **Endpoint**: `http://localhost:3000/mcp/data-processing`
+
+  </Accordion>
+
+  <Accordion title="Communication Group">
+    **Purpose**: Messaging and collaboration
+
+    **Servers**:
+    - `slack`: Slack integration
+    - `discord`: Discord bot
+    - `email`: Email sending
+    - `sms`: SMS notifications
+
+    **Use Cases**:
+    - Team notifications
+    - Customer communication
+    - Alert systems
+    - Social media management
+
+    **Endpoint**: `http://localhost:3000/mcp/communication`
+
+  </Accordion>
+
+  <Accordion title="Development Group">
+    **Purpose**: Software development tools
+
+    **Servers**:
+    - `github`: GitHub operations
+    - `gitlab`: GitLab integration
+    - `docker`: Container management
+    - `kubernetes`: K8s operations
+
+    **Use Cases**:
+    - Code deployment
+    - Repository management
+    - CI/CD operations
+    - Infrastructure management
+
+    **Endpoint**: `http://localhost:3000/mcp/development`
+
+  </Accordion>
+
+  <Accordion title="AI/ML Group">
+    **Purpose**: Machine learning and AI tools
+
+    **Servers**:
+    - `openai`: OpenAI API integration
+    - `huggingface`: Hugging Face models
+    - `vector-db`: Vector database operations
+
+    **Use Cases**:
+    - Model inference
+    - Data embeddings
+    - Natural language processing
+    - Computer vision
+
+    **Endpoint**: `http://localhost:3000/mcp/ai-ml`
+
+  </Accordion>
+</AccordionGroup>
+
+{/* ## Group Access Control
+
+### Access Levels
+
+<Tabs>
+  <Tab title="Public">
+    **Public Groups**:
+    - Accessible to all authenticated users
+    - No additional permissions required
+    - Visible in group listings
+    - Default access level
+
+    ```json
+    {
+      "name": "public-tools",
+      "accessLevel": "public",
+      "servers": ["fetch", "calculator"]
+    }
+    ```
+
+  </Tab>
+
+  <Tab title="Private">
+    **Private Groups**:
+    - Only visible to group members
+    - Requires explicit user assignment
+    - Hidden from public listings
+    - Admin-controlled membership
+
+    ```json
+    {
+      "name": "internal-tools",
+      "accessLevel": "private",
+      "members": ["user1", "user2"],
+      "servers": ["internal-api", "database"]
+    }
+    ```
+
+  </Tab>
+
+  <Tab title="Restricted">
+    **Restricted Groups**:
+    - Role-based access control
+    - Requires specific permissions
+    - Audit logging enabled
+    - Time-limited access
+
+    ```json
+    {
+      "name": "admin-tools",
+      "accessLevel": "restricted",
+      "requiredRoles": ["admin", "operator"],
+      "servers": ["system-control", "user-management"]
+    }
+    ```
+
+  </Tab>
+</Tabs>
+
+### User Management
+
+Assign users to groups:
+
+```bash
+# Add user to group
+curl -X POST http://localhost:3000/api/groups/web-tools/members \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer YOUR_JWT_TOKEN" \
+  -d '{"userId": "user123"}'
+
+# Remove user from group
+curl -X DELETE http://localhost:3000/api/groups/web-tools/members/user123 \
+  -H "Authorization: Bearer YOUR_JWT_TOKEN"
+
+# List group members
+curl http://localhost:3000/api/groups/web-tools/members \
+  -H "Authorization: Bearer YOUR_JWT_TOKEN"
+``` */}
+
+## Group Endpoints
+
+### Accessing Groups
+
+Each group gets its own MCP endpoint:
+
+<Tabs>
+  <Tab title="HTTP MCP">
+    ```
+    http://localhost:3000/mcp/{group-name}
+    ```
+
+    Examples:
+    - `http://localhost:3000/mcp/web-tools`
+    - `http://localhost:3000/mcp/data-processing`
+    - `http://localhost:3000/mcp/communication`
+
+  </Tab>
+
+  <Tab title="SSE (Legacy)">
+    ```
+    http://localhost:3000/sse/{group-name}
+    ```
+
+    Examples:
+    - `http://localhost:3000/sse/web-tools`
+    - `http://localhost:3000/sse/data-processing`
+    - `http://localhost:3000/sse/communication`
+
+  </Tab>
+</Tabs>
+
+### Group Tool Discovery
+
+When connecting to a group endpoint, AI clients will only see tools from servers within that group:
+
+```bash
+# List tools in web-tools group
+curl -X POST http://localhost:3000/mcp/web-tools \
+  -H "Content-Type: application/json" \
+  -d '{
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "tools/list",
+    "params": {}
+  }'
+```
+
+Response will only include tools from `fetch` and `playwright` servers.
+
+### Group instructions
+
+MCP clients receive an optional `instructions` string from the `initialize`
+response, and most of them add it to the model's system prompt. It is the place
+to tell the model when to use a connection, for example to prefer the group's
+fetch tool over a built-in one, or which tool to try when another fails.
+
+Set it with the group's `instructions` field (dashboard, `POST`/`PUT
+/api/groups`, or the group entry in `mcp_settings.json`). It is sent on:
+
+- `/mcp/{group}`: for a group with several servers, the group's text alone.
+  For a single-server group, the group's text followed by the server's own
+  upstream instructions (a single-server group already forwarded those).
+- `/mcp/$smart/{group}`: the group's text, after the built-in Smart Routing hints (see [Initialize Instructions](/features/smart-routing#initialize-instructions)).
+
+Bare `/mcp/$smart`, the global route and server-name routes have no group, so
+they send no group instructions. Clients read instructions once per session:
+reconnect after changing them.
+
+```json
+{
+  "name": "web",
+  "instructions": "For web pages use fetch first. If it fails (403, blocked, empty or JavaScript-only page), retry the same URL with firecrawl_scrape.",
+  "servers": ["fetch", "firecrawl"]
+}
+```
+
+## Dynamic Group Management
+
+### Adding Servers to Groups
+
+<Tabs>
+  <Tab title="Dashboard">
+    1. Navigate to the group in the dashboard
+    2. Click "Manage Servers"
+    3. Select additional servers to add
+    4. Click "Save Changes"
+  </Tab>
+
+  <Tab title="API">
+    ```bash
+    curl -X POST http://localhost:3000/api/groups/web-tools/servers \
+      -H "Content-Type: application/json" \
+      -H "Authorization: Bearer YOUR_JWT_TOKEN" \
+      -d '{"serverId": "new-server"}'
+    ```
+  </Tab>
+</Tabs>
+
+### Removing Servers from Groups
+
+<Tabs>
+  <Tab title="Dashboard">
+    1. Navigate to the group in the dashboard
+    2. Click "Manage Servers"
+    3. Unselect servers to remove
+    4. Click "Save Changes"
+  </Tab>
+
+  <Tab title="API">
+    ```bash
+    curl -X DELETE http://localhost:3000/api/groups/web-tools/servers/server-name \
+      -H "Authorization: Bearer YOUR_JWT_TOKEN"
+    ```
+  </Tab>
+</Tabs>
+
+{/* ### Batch Server Updates
+
+Update multiple servers at once:
+
+```bash
+curl -X PUT http://localhost:3000/api/groups/web-tools/servers \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer YOUR_JWT_TOKEN" \
+  -d '{
+    "servers": ["fetch", "playwright", "selenium"]
+  }'
+``` */}
+
+{/* ## Group Monitoring
+
+### Group Status
+
+Monitor group health and activity:
+
+```bash
+# Get group status
+curl http://localhost:3000/api/groups/web-tools/status \
+  -H "Authorization: Bearer YOUR_JWT_TOKEN"
+```
+
+Response includes:
+
+- Number of active servers
+- Tool count
+- Active connections
+- Recent activity
+
+### Group Analytics
+
+Track group usage:
+
+```bash
+# Get group analytics
+curl http://localhost:3000/api/groups/web-tools/analytics \
+  -H "Authorization: Bearer YOUR_JWT_TOKEN"
+```
+
+Metrics include:
+
+- Request count by tool
+- Response times
+- Error rates
+- User activity */}
+
+{/* ## Advanced Group Features
+
+### Nested Groups
+
+Create hierarchical group structures:
+
+```json
+{
+  "groups": {
+    "development": {
+      "displayName": "Development Tools",
+      "subGroups": ["frontend-dev", "backend-dev", "devops"]
+    },
+    "frontend-dev": {
+      "displayName": "Frontend Development",
+      "servers": ["playwright", "webpack-server"],
+      "parent": "development"
+    },
+    "backend-dev": {
+      "displayName": "Backend Development",
+      "servers": ["database", "api-server"],
+      "parent": "development"
+    }
+  }
+}
+```
+
+### Group Templates
+
+Use templates for quick group creation:
+
+```json
+{
+  "groupTemplates": {
+    "web-project": {
+      "description": "Standard web project toolset",
+      "servers": ["fetch", "playwright", "filesystem"],
+      "accessLevel": "public"
+    },
+    "data-science": {
+      "description": "Data science and ML tools",
+      "servers": ["python-tools", "jupyter", "vector-db"],
+      "accessLevel": "private"
+    }
+  }
+}
+```
+
+Apply template:
+
+```bash
+curl -X POST http://localhost:3000/api/groups/from-template \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer YOUR_JWT_TOKEN" \
+  -d '{
+    "name": "my-web-project",
+    "template": "web-project",
+    "displayName": "My Web Project Tools"
+  }'
+```
+
+### Group Policies
+
+Define policies for group behavior:
+
+```json
+{
+  "groupPolicies": {
+    "web-tools": {
+      "maxConcurrentConnections": 10,
+      "requestTimeout": 30000,
+      "rateLimiting": {
+        "requestsPerMinute": 100,
+        "burstLimit": 20
+      },
+      "allowedOrigins": ["localhost", "myapp.com"]
+    }
+  }
+}
+``` */}
+
+## Best Practices
+
+### Group Organization
+
+<Tip>
+  **Organize by Use Case**: Group servers based on what users want to accomplish, not just technical
+  similarity.
+</Tip>
+
+<Tip>
+  **Keep Groups Focused**: Avoid creating groups with too many diverse tools. Smaller, focused
+  groups are more useful.
+</Tip>
+
+<Tip>
+  **Use Descriptive Names**: Choose names that clearly indicate the group's purpose and contents.
+</Tip>
+
+{/* ### Security Considerations
+
+<Warning>
+  **Principle of Least Privilege**: Only give users access to groups they actually need.
+</Warning>
+
+<Warning>
+  **Sensitive Tool Isolation**: Keep sensitive tools in restricted groups with proper access
+  controls.
+</Warning>
+
+<Warning>
+  **Regular Access Reviews**: Periodically review group memberships and remove unnecessary access.
+</Warning> */}
+
+### Performance Optimization
+
+<Info>
+  **Balance Group Size**: Very large groups may have slower tool discovery. Consider splitting into
+  smaller groups.
+</Info>
+
+<Info>
+  **Monitor Usage**: Use analytics to identify which groups are heavily used and optimize
+  accordingly.
+</Info>
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="Group Not Accessible">
+    **Check:**
+    - User has proper permissions
+    - Group exists and is active
+    - Servers in group are running
+    - Network connectivity
+
+    **Solutions:**
+    1. Verify user group membership
+    2. Check group configuration
+    3. Test individual server connections
+    4. Review access logs
+
+  </Accordion>
+
+  <Accordion title="Tools Missing from Group">
+    **Possible causes:**
+    - Server not properly added to group
+    - Server is not running
+    - Tool discovery failed
+    - Caching issues
+
+    **Debug steps:**
+    1. Verify server is in group configuration
+    2. Check server status
+    3. Force refresh tool discovery
+    4. Clear group cache
+
+  </Accordion>
+
+  <Accordion title="Group Performance Issues">
+    **Common issues:**
+    - Too many servers in group
+    - Slow server responses
+    - Network latency
+    - Resource constraints
+
+    **Optimizations:**
+    1. Split large groups
+    2. Monitor server performance
+    3. Implement request caching
+    4. Use connection pooling
+
+  </Accordion>
+</AccordionGroup>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Smart Routing" icon="route" href="/features/smart-routing">
+    AI-powered tool discovery across groups
+  </Card>
+  <Card title="Authentication" icon="shield" href="/features/authentication">
+    User management and access control
+  </Card>
+  <Card title="API Reference" icon="code" href="/api-reference/groups">
+    Complete group management API
+  </Card>
+  <Card title="Configuration" icon="cog" href="/configuration/mcp-settings">
+    Advanced group configuration options
+  </Card>
+</CardGroup>
+
+## Visibility and sharing
+
+New groups default to `private`. Set `visibility` to `private` (owner and admins),
+`group` (owner, admins, and usernames in `sharedWithUsers`), or `public` (all users).
+The dashboard labels `group` as Shared. Save a group before choosing users in its edit form.
+Only the owner and admins can change or delete a group, including its server configuration.
+
+For user-authenticated MCP requests, access requires both group and server visibility,
+subject to the legacy group behavior described below. Sharing a group never grants access
+to a server the user cannot otherwise access. These checks also apply to SSE and
+`$smart/<group>` routes, and group access is checked again for existing sessions.
+
+User bearer keys (`kind: 'user'`) inherit their owner's live permissions. By default, `accessType: 'all'` means the owner's permitted resources, not unrestricted system access. Users can narrow a key to `accessType: 'groups'` with `allowedGroups`; the API saves group IDs. Such keys can use only the selected group endpoints (including `$smart/<group>`), never global or direct-server endpoints. Group scope intersects with user visibility and group capability selections. See [Bearer keys](/features/authentication#bearer-keys).
+
+System bearer keys (`kind: 'system'`) use their configured operator scope without applying
+user-based group or server visibility. A system key with `accessType: 'all'` can therefore
+access private groups and servers; scoped system keys remain limited to their configured
+scope. System keys do not establish a user identity or provide personal credentials.
+
+A key that reaches a group only because every member server is in its scope
+(`accessType: 'servers'`, or `custom` without an allowed group) holds no grant on the group
+itself, so content published to that group — Skills, built-in prompts, and built-in
+resources — stays out of reach on that group's routes. Name the group in `allowedGroups`
+to grant it.
+
+Group lists, details, and server configuration responses omit servers the caller cannot
+access, including their names, aliases, and capability selections. When an owner replaces
+the visible server selection, inaccessible existing entries are preserved; an admin can
+manage the complete group.
+
+### Upgrading existing groups
+
+Groups without a visibility value retain legacy endpoint access: users who know the
+endpoint can use servers they are authorized to access. Their directory visibility remains
+owner/admin only. The dashboard flags these groups for an explicit visibility choice;
+saving unrelated fields does not silently make them private or public.
+
+Database mode adds a unique constraint on group names. Startup checks for duplicate names
+before schema synchronization and stops with the conflicting names/counts if any exist.
+Resolve duplicates manually before restarting; OneHub does not rename or delete them.
+Group names remain globally reserved, including private groups. Contact an administrator
+for conflicts you cannot resolve from your directory.
+
+## Keep original tool names
+
+Enable **Keep original tool names** for a server in a group's capability settings to expose tools using their upstream names, for example `fetch_url` instead of `fetch-fetch_url`. In JSON settings or the groups API, set `preserveToolNames: true` on that server's group entry. This applies to both the group route and `$smart/<group>`; prompts and resources keep their existing naming behavior. The setting defaults to `false`, and an empty **Exposed Name** continues to fall back to the server name.
+
+Names must be unique across the group's visible tools, including tools from servers that still use a prefix. If names collide, tool discovery and group tool calls fail with an ambiguity error; select fewer tools or restore prefixes to resolve the conflict. The names `search_tools`, `describe_tool`, and `call_tool` are reserved for Smart Routing and cannot be exposed when this setting is enabled. Name checks run against the currently available catalog, so a newly connected server can introduce a conflict.
+
+## MCP Events
+
+OneHub can route event subscriptions through a named group on the `2026-07-28` Streamable HTTP protocol. A single self-hosted instance can enable this feature in **Settings → Access → MCP Events**. Use an authenticated OneHub OAuth or bearer connection. Set the maximum subscription lifetime and choose which upstreams can supply events. Both streaming options default to off.
+
+### Event names in groups
+
+Groups with multiple configured servers prefix each event with its server alias or server name and the configured name separator. For example, two sources publishing `issue.created` can appear as `github-issue.created` and `gitlab-issue.created`. Use the name from `events/list` for streaming, subscription and cancellation. Single-server groups retain the original names.
+
+When upgrading, refresh discovery and resubscribe in multi-server groups. To keep existing names across all groups, enable **Preserve upstream event names in multi-server groups** in the MCP Events settings. Duplicate published names still prevent discovery. Choose distinct aliases and keep published names within 256 characters.
+
+OneHub sends original names upstream and uses published names in streams and Webhooks it signs. With **Trusted direct delivery**, the upstream signs and sends the callback directly, so its payload retains the original name. Use relay delivery when receivers need qualified names.
+
+### Event streams
+
+Under **Event streams by upstream**, select **Streaming** for a server that advertises the Events extension and lists events with `push` delivery. A client calls `events/list` on the group and opens an `events/stream` request for each subscription. Closing the response cancels that upstream stream. Streaming alone requires no callback URL.
+
+Select **Webhook** to let clients subscribe via `events/subscribe` while keeping downstream `events/stream` disabled for that upstream. OneHub still opens a stream to the upstream. Select **Streaming + Webhook** to offer both delivery methods.
+
+For either Webhook option, allow the HTTPS callback origins and ensure each receiver can answer a signed verification challenge. OneHub opens a separate stream for each subscription and signs outgoing Webhooks. No public Hub relay endpoint is required for this conversion. If the event also supports a configured native Webhook mode, that mode takes precedence for Webhook subscribers.
+
+OneHub keeps subscriptions in memory. It retries an interrupted stream up to five times using the latest processed cursor. A source without replay can lose events during a disconnect. A slow Webhook receiver gets up to four delivery attempts. Exhausting retries or overflowing the 32-frame queue ends that subscription. Deduplicate deliveries by event ID within each subscription and resubscribe after a restart or expiry.
+
+### Native Webhook delivery
+
+- **Relay through OneHub** supports an upstream that advertises the standard `io.modelcontextprotocol/events` extension and offers Webhook delivery. Enter the Hub’s public HTTPS `/events/relay` URL, including the deployment base path. OneHub registers a callback with the upstream using a separate signing secret for each subscription. The subscriber’s callback must be publicly reachable over HTTPS and answer OneHub’s signed verification challenge. OneHub verifies incoming messages, checks the subscriber’s current permissions on every attempt, and signs each forwarded delivery. The Hub acknowledges successful delivery and lets the upstream retry transient failures.
+- **Trusted direct delivery** sends Webhooks from a cooperating upstream to the subscriber. Enter the Hub’s HTTPS `/events/authorize` URL, including the deployment base path. The upstream verifies the callback, signs deliveries, and calls this authorization endpoint for every attempt.
+
+Enter one HTTPS origin per row in **Allowed callback origins**. Prefer exact origins. If a subscriber assigns a new host at subscription time, `https://*.hooks.example.org` matches `https://a.hooks.example.org` only one level below the base, on the same port. It excludes the base itself and nested subdomains. Public suffix rules such as `https://*.github.io` are rejected. Only use a wildcard if you trust every matching host. Review any previously saved wildcard entries before upgrading.
+
+OneHub uses standard MCP Events request headers and relays Webhooks with a separate message ID by default. For a ChatGPT subscriber, add its HTTPS origin or wildcard rule once under **Allowed callback origins** and select **ChatGPT** in that row. Leave other receivers on **Standard MCP**. For ChatGPT receivers, OneHub accepts requests that omit Events-specific routing headers. Relayed ChatGPT event deliveries use the same ID in the body and `webhook-id` header. OneHub maps IDs that cannot safely be used in that header to stable ASCII IDs and handles unsupported control notifications locally.
+
+Saving these settings, restarting the Hub, or explicitly revoking a subscription invalidates its delivery authorization. Dashboard revocation of a Webhook subscription also blocks automatic renewal through the end of the previous lease while the Hub process remains running. Users can see and revoke their own subscriptions in Settings. Administrators can see and revoke every active subscription.
+
+### Trusted upstream contract
+
+For direct delivery, the upstream must advertise `extensions["io.onehub/events-delivery-authorization"]` in `server/discover` and implement `events/list`, `events/subscribe`, and `events/unsubscribe`. OneHub exposes events with their original names. Duplicate event names within a group make its event catalog ambiguous and cause discovery to fail.
+
+OneHub sends a private `params._meta["io.onehub/events-delivery-authorization"]` object when subscribing. It contains a stable subscription identity `id`, an authorization endpoint `url`, an opaque bearer `token`, and an absolute ISO timestamp `expiresAt`. Scope the upstream subscription to this identity, replace its delivery token on refresh, and grant a `refreshBefore` no later than `expiresAt`. Verify the callback challenge before reporting subscription success. OneHub activates the grant after the upstream returns a valid subscription result. During renewal the old grant remains usable until the replacement is active or the old lease expires. A pending grant answers `503` with `Retry-After`. Keep the previous grant available if renewal fails.
+
+Immediately before **every** application delivery attempt, including retries, POST to the authorization URL with `Authorization: Bearer <token>`. Deliver only after a `204`, and stop the subscription and discard pending retries on `403` for its current grant. If a check returns after a newer grant has replaced the one checked, discard that result and check the newer grant before sending. On network errors or other status codes, withhold delivery and check again before any later attempt. Never log the opaque token or Webhook signing secret. When OneHub forwards an unsubscribe, the same metadata key contains the subscription `id` and a `grantHashes` list. Cancel only if the current upstream grant token’s lowercase SHA-256 hex digest is in that list. This makes a delayed cancellation safe when the client has subscribed again.
+
+Keep Webhook destination validation at the upstream on every connection, including callback verification and retries. Require HTTPS, validate the resolved public address at connection time, and refuse redirects. OneHub checks the configured origin before routing a subscription. A request already sent before revocation can still reach its destination.
+
+A change to the upstream connection or its configured credentials invalidates existing delivery grants, including an upstream OAuth credential refresh. The subscriber can establish a new grant through its next authorized subscription request.

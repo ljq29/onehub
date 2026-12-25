@@ -1,0 +1,25 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: onehub-config
+data:
+  NODE_ENV: production
+  PORT: '3000'
+  USE_DB: 'true'
+  DB_SYNCHRONIZE: 'false'
+  ONEHUB_REPLICA_MODE: 'true'
+  ONEHUB_SETTING_PATH: /etc/onehub/mcp_settings.json
+  INSTALL_BASE_URL: https://onehub.example.com
+  TRUST_PROXY: '1'
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: onehub-settings
+data:
+  mcp_settings.json: |
+    {
+      "mcpServers": {},
+      "users": [],
+      "systemConfig": { "oauthServer": { "enabled": false } }
+    }

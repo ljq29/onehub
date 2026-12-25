@@ -1,0 +1,66 @@
+version: "3.8"
+
+services:
+  # PostgreSQL database for OneHub configuration
+  postgres:
+    image: pgvector/pgvector:pg17
+    container_name: onehub-postgres
+    environment:
+      POSTGRES_DB: onehub
+      POSTGRES_USER: onehub
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-onehub_password}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U onehub"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - onehub-network
+
+  # OneHub application
+  onehub:
+    image: ghcr.io/ljq29/onehub:latest
+    container_name: onehub
+    environment:
+      # Database connection (setting DB_URL automatically enables database mode)
+      DB_URL: "postgresql://onehub:${DB_PASSWORD:-onehub_password}@postgres:5432/onehub"
+
+      # Optional: Explicitly control database mode (overrides auto-detection)
+      # USE_DB: "true"
+
+      # Application settings
+      PORT: 3000
+      NODE_ENV: production
+
+      # Optional: Custom npm registry
+      # NPM_REGISTRY: https://registry.npmjs.org/
+
+      # Optional: Proxy settings
+      # HTTP_PROXY: http://proxy:8080
+      # HTTPS_PROXY: http://proxy:8080
+    ports:
+      - "${ONEHUB_PORT:-3000}:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # Staged content and the file-mode ledger live under /app/data. In database
+    # mode the ledger is in Postgres but the content is still local, so the
+    # volume is required for a staged file to survive a container restart.
+    volumes:
+      - onehub-data:/app/data
+    restart: unless-stopped
+    networks:
+      - onehub-network
+
+volumes:
+  pgdata:
+  onehub-data:
+    driver: local
+
+networks:
+  onehub-network:
+    driver: bridge

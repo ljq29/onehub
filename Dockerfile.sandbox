@@ -1,0 +1,71 @@
+# Sandbox image for OneHub stdio servers.
+# Runs mcp-proxy in Streamable HTTP mode; the hub supplies the wrapped command
+# and arguments via the container Cmd: `--transport streamablehttp ... -- <cmd>`.
+# Defaults to Chinese package mirrors for apt / pip / npm / uv / Playwright.
+FROM docker.m.daocloud.io/library/node:22-bookworm-slim AS node
+
+FROM docker.m.daocloud.io/library/python:3.13-slim-bookworm
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple \
+    UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple \
+    NPM_CONFIG_REGISTRY=https://registry.npmmirror.com \
+    PLAYWRIGHT_DOWNLOAD_HOST=https://npmmirror.com/mirrors/playwright \
+    PLAYWRIGHT_MCP_SANDBOX=false \
+    PATH="/app/.venv/bin:/usr/local/bin:${PATH}"
+
+RUN set -eux; \
+    if [ -f /etc/apt/sources.list.d/debian.sources ]; then \
+      sed -i 's|http://deb.debian.org|https://mirrors.tuna.tsinghua.edu.cn|g; s|http://security.debian.org|https://mirrors.tuna.tsinghua.edu.cn|g' /etc/apt/sources.list.d/debian.sources; \
+    fi; \
+    if [ -f /etc/apt/sources.list ]; then \
+      sed -i 's|http://deb.debian.org|https://mirrors.tuna.tsinghua.edu.cn|g; s|http://security.debian.org|https://mirrors.tuna.tsinghua.edu.cn|g' /etc/apt/sources.list; \
+    fi; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends ca-certificates curl git procps tini unzip; \
+    rm -rf /var/lib/apt/lists/*; \
+    python -m venv /app/.venv; \
+    /app/.venv/bin/pip install --no-cache-dir -i https://pypi.tuna.tsinghua.edu.cn/simple mcp-proxy==0.15.3
+
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
+RUN ln -sf ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+ && ln -sf ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
+
+COPY --from=ghcr.nju.edu.cn/astral-sh/uv:latest /uv /uvx /usr/local/bin/
+
+# Chromium runtime libraries for Playwright-based MCP servers. Browsers
+# themselves stay in the persistent /home/mcp/.cache/ms-playwright volume.
+RUN npx -y playwright@latest install-deps chromium \
+ && rm -rf /root/.npm /var/lib/apt/lists/*
+
+# Playwright MCP defaults to the system Chrome channel (/opt/google/chrome/chrome).
+# Install Chrome for Testing from the npmmirror binary mirror.
+ARG CHROME_VERSION=159.0.8154.112
+RUN set -eux; \
+    curl -fsSL "https://registry.npmmirror.com/-/binary/chrome-for-testing/${CHROME_VERSION}/linux64/chrome-linux64.zip" -o /tmp/chrome.zip; \
+    mkdir -p /tmp/chrome-extract /opt/google/chrome; \
+    unzip -q /tmp/chrome.zip -d /tmp/chrome-extract; \
+    cp -a /tmp/chrome-extract/chrome-linux64/. /opt/google/chrome/; \
+    chmod -R a+rX /opt/google/chrome; \
+    rm -rf /tmp/chrome.zip /tmp/chrome-extract; \
+    /opt/google/chrome/chrome --version
+
+COPY agent/agent.cjs agent/processMetrics.cjs /opt/onehub-agent/
+
+RUN useradd --create-home --uid 1000 --shell /bin/bash mcp \
+ && mkdir -p /home/mcp/.npm /home/mcp/.cache/uv /home/mcp/.cache/ms-playwright /data/users /data/shared/ms-playwright \
+ && chmod 1777 /data/shared/ms-playwright \
+ && chown -R 1000:1000 /home/mcp
+
+ENV HOME=/home/mcp \
+    AGENT_HOME_DIR=/home/mcp \
+    AGENT_DATA_DIR=/data \
+    NPM_CONFIG_CACHE=/home/mcp/.npm \
+    UV_CACHE_DIR=/home/mcp/.cache/uv \
+    PLAYWRIGHT_BROWSERS_PATH=/home/mcp/.cache/ms-playwright
+
+WORKDIR /home/mcp
+USER root
+ENTRYPOINT ["/usr/bin/tini", "--", "node", "/opt/onehub-agent/agent.cjs"]

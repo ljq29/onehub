@@ -1,0 +1,76 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: onehub
+spec:
+  replicas: 2
+  minReadySeconds: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: onehub
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: onehub
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: onehub
+      containers:
+        - name: onehub
+          image: ghcr.io/ljq29/onehub:latest
+          imagePullPolicy: Always
+          ports:
+            - { name: http, containerPort: 3000 }
+          envFrom:
+            - configMapRef: { name: onehub-config }
+            - secretRef: { name: onehub-secrets }
+          env:
+            - name: ONEHUB_NODE_ID
+              valueFrom:
+                fieldRef: { fieldPath: metadata.name }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 1Gi }
+          startupProbe:
+            httpGet: { path: /livez, port: http }
+            periodSeconds: 5
+            failureThreshold: 120
+            timeoutSeconds: 2
+          livenessProbe:
+            httpGet: { path: /livez, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 2
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 6
+            failureThreshold: 1
+          lifecycle:
+            preStop:
+              exec:
+                command: [node, -e, 'setTimeout(() => {}, 5000)']
+          volumeMounts:
+            - { name: settings, mountPath: /etc/onehub, readOnly: true }
+      volumes:
+        - name: settings
+          configMap: { name: onehub-settings }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: onehub
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: onehub

@@ -1,0 +1,40 @@
+import type { ServerConfig } from '../types/index.js';
+import { ServerConfigValidationError } from './serverConfigValidation.js';
+
+// Preserve the v1 preference order for legacy handshakes, including auto fallback.
+export const LEGACY_PROTOCOL_VERSIONS = [
+  '2025-11-25',
+  '2025-06-18',
+  '2025-03-26',
+  '2024-11-05',
+  '2024-10-07',
+];
+
+/**
+ * SDK v2 reports an inconclusive `server/discover` probe (5xx answer, network
+ * failure, mid-probe close) as a connect error rather than an era verdict, and
+ * never uses this code for an auth wall - a 401/403 probe rejection carries
+ * `CLIENT_HTTP_AUTHENTICATION` / `CLIENT_HTTP_FORBIDDEN` instead. A connect that
+ * failed this way may therefore be retried with the legacy handshake.
+ */
+export const isEraNegotiationFailure = (error: unknown): boolean =>
+  typeof error === 'object' &&
+  error !== null &&
+  (error as { code?: unknown }).code === 'ERA_NEGOTIATION_FAILED';
+
+/** HTTP discovery is automatic except for elicitation relays without an explicit opt-in. */
+export const resolveUpstreamProtocolMode = (
+  config: ServerConfig,
+  legacyElicitation = false,
+): 'auto' | 'legacy' => {
+  // Nullable database columns use null for an omitted override.
+  const mode = config.protocolNegotiation ?? undefined;
+  if (mode !== undefined && mode !== 'auto' && mode !== 'legacy') {
+    throw new ServerConfigValidationError('protocolNegotiation must be auto or legacy');
+  }
+  if (mode === 'auto' && config.type !== 'streamable-http') {
+    throw new ServerConfigValidationError('protocolNegotiation auto requires streamable-http');
+  }
+  if (config.type !== 'streamable-http') return 'legacy';
+  return mode ?? (legacyElicitation ? 'legacy' : 'auto');
+};

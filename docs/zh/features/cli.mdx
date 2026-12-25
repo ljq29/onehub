@@ -1,0 +1,249 @@
+---
+title: '命令行 CLI'
+description: '在终端中管理运行中的 onehub 实例，并调用 MCP 工具'
+---
+
+## 概述
+
+`onehub` 二进制同时是 CLI 入口。**不带参数**调用 `onehub` 启动服务器（保持原有行为）；**带子命令**则通过 HTTP API 操作本地或远端 hub。
+
+```bash
+onehub --help                    # 列出所有子命令
+onehub <command> [options]       # 执行子命令
+onehub                            # 旧行为：启动服务器（不变）
+```
+
+CLI 与服务器共用同一个 npm 包，无需额外安装。
+
+## 登录
+
+```bash
+onehub login --url http://localhost:3000 --username admin --password ********
+```
+
+JWT 会缓存到符合 XDG 规范的凭据文件中，权限 `0600`：
+
+- macOS/Linux: `$XDG_DATA_HOME/onehub/credentials.json`（默认 `~/.local/share/onehub/credentials.json`）
+- 兼容旧路径：若 `~/.onehub/credentials.json` 已存在则继续使用
+
+支持**多 profile**，可以在同一终端中并行操作 `staging`、`prod` 等：
+
+```bash
+onehub login --profile staging --url https://staging.hub.example
+onehub config use prod
+onehub config list
+```
+
+也可以完全绕过凭据文件：
+
+| 覆盖方式 | 来源 |
+| -------- | ---- |
+| `--url`、`--token`、`--bearer` 参数 | 单条命令 |
+| `ONEHUB_URL`、`ONEHUB_TOKEN`、`ONEHUB_TOKEN_KIND` 环境变量 | shell / CI |
+| `credentials.json` 中的 active profile | 默认 |
+
+解析顺序：命令行参数 → 环境变量 → active profile。
+
+## 全局参数
+
+| 参数 | 用途 |
+| ---- | ---- |
+| `--url <url>` | 覆盖 active profile 的 URL |
+| `--token <token>` | 覆盖 active profile 的 token |
+| `--bearer` | 将 `--token` 当作 bearer key 使用（默认是 JWT，走 `x-auth-token`） |
+| `--profile <name>` | 选择非 current 的 profile |
+| `--json` | 输出 JSON 而非人类可读表格 |
+| `--debug` | 出错时打印堆栈 |
+
+全局参数可以写在命令之前或之后。有两个子命令定义了同名参数，写在这些子命令之后的参数归子命令所有：`servers add <name> --url <url>` 设置新 server 的 URL，`config set-token <token> --bearer` 保存 bearer key。如需在 `servers add` 时覆盖 hub URL，请把 `--url` 写在 `servers` 之前。
+
+## 子命令
+
+### `servers`
+
+```bash
+onehub servers list
+onehub servers get <name>
+
+# 从 JSON 文件添加：
+onehub servers add fetch --from-file ./fetch.json
+
+# 或者内联（--arg / --env 可重复）：
+onehub servers add fetch \
+  --type stdio --command uvx \
+  --arg mcp-server-fetch \
+  --env USER_AGENT=onehub
+
+onehub servers remove fetch
+onehub servers toggle fetch --on
+onehub servers reload fetch
+```
+
+### `groups`
+
+```bash
+onehub groups list
+onehub groups add dev --description "开发工具组"
+onehub groups add-server dev fetch
+onehub groups remove-server dev fetch
+onehub groups remove dev
+```
+
+`<group>` 可填 UUID 或人类可读名称，CLI 会先列表再解析成 id。
+
+使用 `--json` 时，`servers remove`、`servers toggle`、`servers reload`、`servers reinstall`、`groups remove`、`groups add-server` 和 `groups remove-server` 会在操作成功后输出完整的 API 响应。例如，`onehub servers reload fetch --json | jq -r '.message'` 会打印OneHub 返回的确认消息。分组命令不会输出查找分组时的中间结果。
+
+### `keys`
+
+管理 bearer 密钥。管理员可管理系统级和用户级密钥；普通用户可管理自己的用户级密钥。
+
+```bash
+onehub keys list
+onehub keys create --name ci --access-type all
+onehub keys create --name dev-only --access-type groups --groups dev,staging
+onehub keys delete <id>
+```
+
+`create` 创建后服务端生成的 token 只会显示一次——记得当场复制。
+
+### `tools` —— 发现可调用的工具
+
+`tools` 是 `call` 的发现索引：回答**有哪些 tool、每个 tool 接受什么参数、归属哪个 server**——不用手工解析 `servers list` 的嵌套 JSON。
+
+```bash
+# 列出所有连接中 server 的全部 tool
+onehub tools list
+onehub tools list --json                       # 机器可读，默认不带 schema
+onehub tools list --schema --json              # 带上每个 tool 的 inputSchema
+onehub tools list --server fetch               # 限定到一个 server
+onehub tools list --enabled-only
+
+# 查看单个 tool 的描述、参数表、完整 schema 与样例命令
+onehub tools get fetch_url
+onehub tools get fetch_url --server fetch      # 同名 tool 在多个 server 上时用 --server 消歧
+onehub tools schema fetch_url                  # `get` 的别名
+```
+
+`tools get` 的文本视图会先列参数表（带 `required` 标识），再打印完整 JSON schema，最后给一条可直接复制的 `onehub call ...` 样例（必填参数已占位）。
+
+### `call`
+
+调用 active profile 对应 hub 上的 MCP 工具。默认走 `/mcp/$smart`，由智能路由挑选工具。**推荐的 agent 工作流：`tools list` → `tools get` → `call`**。
+
+```bash
+# 1. 找到一个 tool
+onehub tools list --json | jq '.[] | select(.name | contains("fetch"))'
+
+# 2. 查 schema
+onehub tools get fetch_url --json | jq '.inputSchema'
+
+# 3. 调用
+onehub call fetch_url url=https://example.com timeout=30
+onehub call fetch_url url=https://example.com --server fetch        # 指定到具体 server
+onehub call my_tool --group dev nested='{"a":1}'
+onehub call my_tool --params-json '{"deep":{"v":1}}'
+```
+
+`call` 的路由优先级：`--smart` > `--server <name>` > `--group <name>` > 默认（`$smart`）。三种最终都走 `/mcp/<slug>` 同一个端点；`--server` 是和 `tools list`/`tools get` 输出天然对齐的写法。
+
+`--params-json` 接受一个 JSON 对象。调用工具时如果不需要传参，可以使用 `{}`。即使同时提供了 `key=value` 参数，空字符串也会触发用法错误。
+
+未使用 `--params-json` 时，每个工具位置参数都必须采用 `key=value` 格式。如果参数格式错误，CLI 会提示用法错误，而不会调用工具。
+
+`key=value` 强转规则：
+
+| 形式 | 结果 |
+| ---- | ---- |
+| `n=42`、`f=1.5` | 数字 |
+| `b=true`、`b=false` | 布尔 |
+| `x=null` | `null` |
+| `obj='{"a":1}'`、`arr='[1,2]'` | JSON 解析 |
+| `payload=@./body.json` | 从文件加载 JSON |
+| `phone=0123` | 保留为字符串 `"0123"`（保护前导零） |
+| `id=12345678901234567890`、`x=1e400`、`x=1e-400` | 保留为字符串，因为发送的 JSON 数字与输入不一致（大整数会被舍入或以不同的数字序列化，上溢会被发送为 `null`，下溢会变成 `0`） |
+| `v='"42"'` | 字符串 `"42"`（显式 JSON 字符串） |
+| 其他 | 字符串 |
+
+上表按 POSIX shell 中的输入形式书写。shell 会在 `onehub` 收到参数前去掉未转义的引号，因此 `v="42"` 实际收到的是 `v=42`（数字 `42`），`obj={"a":1}` 实际收到的是 `obj={a:1}`（不是合法 JSON，因此按字符串处理）。JSON 和显式字符串请用单引号包裹，或转义双引号（`v=\"42\"`）。
+
+`--no-coerce` 强制所有值按字符串处理。
+
+### `export`
+
+下载 hub 当前的 `mcp_settings.json`。
+
+```bash
+onehub export --out backup.json
+onehub export > backup.json
+```
+
+### `discover` / `install`（市场）
+
+当 hub 开启了 `systemConfig.discovery.enabled = true`，CLI 即可浏览公共市场并把 server 装到自己的 hub 或客户端配置文件里。
+
+```bash
+# 浏览 active profile 对应的 hub
+onehub discover --search github --limit 10
+onehub discover info amap-maps
+onehub discover categories
+onehub discover tags
+
+# 装到 active hub（POST /api/servers）
+onehub install amap-maps --env AMAP_MAPS_API_KEY=...
+
+# 从另一个 hub 装到 active hub
+onehub install some-server --remote https://hub.example.com --yes
+
+# 仅打印片段（dry-run）
+onehub install amap-maps --dry-run
+
+# 装到 Claude Desktop / OpenClaw 风格的客户端配置文件
+onehub install amap-maps --to file --out ~/Library/Application\ Support/Claude/claude_desktop_config.json
+```
+
+要点：
+
+- `--type` 选择安装方式（`npm`、`docker`、`uvx`、`pip`、`binary`）。不指定则由 hub 选第一个可用；指定但不存在时 CLI 会列出可用类型。
+- `--env KEY=VAL`（可重复）注入环境变量——预声明的键和新增的键都会合并进最终 `env`。
+- `--to file` 采用原子写（临时文件 + rename），中断不会破坏客户端配置。已有文件会保留原权限，`0600` 的配置不会变为其他用户可读。
+
+## 退出码
+
+| 退出码 | 含义 |
+| ------ | ---- |
+| `0` | 成功 |
+| `1` | 用法错误（参数缺失、未登录等） |
+| `2` | API 错误（hub 返回非 2xx） |
+
+## Agent 自动化范式
+
+所有命令都支持 `--json`，并读取 `ONEHUB_URL` / `ONEHUB_TOKEN`，因此 agent 可以纯 JSON 驱动整个"发现 → 调用"流程：
+
+```bash
+export ONEHUB_URL=http://localhost:3000
+export ONEHUB_TOKEN=$JWT
+
+# 1. 枚举所有 tool
+onehub tools list --json > tools.json
+
+# 2. 选定一个并读 schema
+onehub tools get fetch_url --json > schema.json
+
+# 3. 根据 schema 构造参数并调用
+onehub call fetch_url --params-json "$(jq -n '{url:"https://example.com"}')" --json
+```
+
+`tools list --json` 的响应是**扁平的**（`{server, serverStatus, name, description, enabled}`），agent 一次过滤就能定位目标，不必再下钻 `servers[*].tools[*]`。
+
+## 脚本与 CI
+
+CLI 对 JSON 友好：所有命令都支持 `--json`；`ONEHUB_URL` / `ONEHUB_TOKEN` 在 CI 中可跳过凭据文件。
+
+```bash
+export ONEHUB_URL=https://hub.example.com
+export ONEHUB_TOKEN=$CI_HUB_TOKEN
+
+onehub servers list --json | jq '.[] | select(.status != "connected") | .name'
+```
+
+如果在 CI 中使用 bearer key，再追加 `ONEHUB_TOKEN_KIND=bearer`（或加 `--bearer`）。注意：只有 `accessType=all` 的系统级 bearer key 才能调用 `/api/*` 管理接口；受限 scope 的系统级密钥和用户级密钥仅用于 MCP transport。
