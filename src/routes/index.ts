@@ -56,6 +56,9 @@ import {
   toggleServer,
   reloadServer,
   reinstallServerHandler,
+  startServerLifecycleHandler,
+  getServerLifecycleOperationHandler,
+  rebuildServerSandboxHandler,
   disconnectServerOAuth,
   authorizeServerOAuth,
   clearCache,
@@ -555,6 +558,21 @@ export const initRoutes = async (app: express.Application): Promise<void> => {
     '/servers/:name/reinstall',
     requireManagementPermission('server.manage', { resolveResource: resolveServerFromParams() }),
     reinstallServerHandler,
+  );
+  authenticatedRouter.post(
+    '/servers/:name/lifecycle',
+    requireManagementPermission('server.manage', { resolveResource: resolveServerFromParams() }),
+    startServerLifecycleHandler,
+  );
+  authenticatedRouter.get(
+    '/servers/:name/lifecycle/:operationId',
+    requireManagementPermission('server.manage', { resolveResource: resolveServerFromParams() }),
+    getServerLifecycleOperationHandler,
+  );
+  authenticatedRouter.post(
+    '/servers/:name/sandbox/rebuild',
+    requireManagementPermission('server.manage', { resolveResource: resolveServerFromParams() }),
+    rebuildServerSandboxHandler,
   );
   authenticatedRouter.get('/servers/:name/oauth/personal', managePersonalOAuth);
   authenticatedRouter.post('/servers/:name/oauth/personal', managePersonalOAuth);

@@ -296,8 +296,62 @@ describe('SandboxService', () => {
     expect(fake.removeContainer).not.toHaveBeenCalled();
 
     await service.release(nextHandle.containerId);
-    expect(fake.removeContainer).toHaveBeenCalledTimes(1);
-    expect(fake.removeContainer).toHaveBeenCalledWith(nextHandle.containerId, true);
+    // General sandbox containers stay warm after the last lease is released.
+    expect(fake.removeContainer).not.toHaveBeenCalled();
+  });
+
+  it('reconcileOrphans keeps matching running general containers and removes stale or unknown ones', async () => {
+    const fake = createFakeClient();
+    const keepCfg: ServerConfig = { ...config, sandbox: { profile: 'general' } };
+    const { buildSandboxSpec, mergeLiveSandboxSettings } = await import(
+      '../../src/services/sandbox/sandboxConfig.js'
+    );
+    const keepSpec = buildSandboxSpec('keep', keepCfg, mergeLiveSandboxSettings(settings));
+    const staleSpec = buildSandboxSpec('stale', keepCfg, mergeLiveSandboxSettings(settings));
+    fake.listContainers.mockResolvedValue([
+      { Id: 'keep-c', State: 'running', Labels: keepSpec.createConfig.Labels },
+      {
+        Id: 'stale-c',
+        State: 'running',
+        Labels: { ...(staleSpec.createConfig.Labels as Record<string, string>), 'onehub.config-hash': 'outdated-hash' },
+      },
+      {
+        Id: 'gone-c',
+        State: 'running',
+        Labels: {
+          'onehub.sandbox': '1',
+          'onehub.server': 'deleted-srv',
+          'onehub.kind': 'container',
+          'onehub.profile': 'general',
+          'onehub.config-hash': 'whatever',
+        },
+      },
+    ]);
+    const service = new SandboxService(fake as unknown as DockerEngineClient, { ...settings, useMcpProxyFallback: false });
+    const keepSpecAgent = buildSandboxSpec('keep', keepCfg, mergeLiveSandboxSettings({ ...settings, useMcpProxyFallback: false }));
+    const staleSpecAgent = buildSandboxSpec('stale', keepCfg, mergeLiveSandboxSettings({ ...settings, useMcpProxyFallback: false }));
+    (fake.listContainers.mockResolvedValue as jest.Mock)([
+      { Id: 'keep-c', State: 'running', Labels: keepSpecAgent.createConfig.Labels },
+      { Id: 'stale-c', State: 'running', Labels: { ...(staleSpecAgent.createConfig.Labels as Record<string, string>), 'onehub.config-hash': 'outdated-hash' } },
+      { Id: 'gone-c', State: 'running', Labels: { 'onehub.sandbox': '1', 'onehub.server': 'deleted-srv', 'onehub.kind': 'container', 'onehub.profile': 'general', 'onehub.config-hash': 'whatever' } },
+    ]);
+    const removed = await service.reconcileOrphans([
+      {
+        serverName: 'keep',
+        profile: 'general',
+        configHash: keepSpecAgent.configHash,
+        useAgent: keepSpecAgent.useAgent,
+      },
+      {
+        serverName: 'stale',
+        profile: 'general',
+        configHash: staleSpecAgent.configHash,
+        useAgent: staleSpecAgent.useAgent,
+      },
+    ]);
+    expect(removed).toBe(2);
+    expect(fake.removeContainer).toHaveBeenCalledTimes(2);
+    expect(fake.removeContainer).not.toHaveBeenCalledWith('keep-c', true);
   });
 
   it('keeps the shared general network on single-server remove and purges home only when asked', async () => {

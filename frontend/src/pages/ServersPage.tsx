@@ -59,6 +59,7 @@ const ServersPage: React.FC = () => {
     handleServerVisibilityChange,
     handleServerReload,
     handleServerReinstall,
+    handleServerLifecycle,
     handleServerOAuthDisconnect,
     triggerRefresh,
   } = useServerData({ refreshOnMount: true });
@@ -514,6 +515,7 @@ const ServersPage: React.FC = () => {
                 onRefresh={triggerRefresh}
                 onReload={handleServerReload}
                 onReinstall={handleServerReinstall}
+                onLifecycle={handleServerLifecycle}
                 onOAuthDisconnect={handleServerOAuthDisconnect}
               />
             ))}

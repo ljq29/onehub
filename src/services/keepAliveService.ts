@@ -9,6 +9,7 @@ export interface KeepAliveOptions {
   intervalMs?: number;
   recoverStdio?: boolean;
   reconnectServer?: (serverName: string) => Promise<void>;
+  shouldRetry?: () => boolean;
 }
 
 /**
@@ -43,14 +44,20 @@ export const setupClientKeepAlive = async (
   }
 
   const canRetry = (): boolean =>
-    serverInfo.enabled !== false && serverInfo.status === 'disconnected';
+    serverInfo.enabled !== false &&
+    serverInfo.status === 'disconnected' &&
+    (options.shouldRetry ? options.shouldRetry() : true);
 
   if (serverInfo.enabled === false || serverInfo.status === 'oauth_required') {
     serverInfo.recovery = undefined;
     return;
   }
 
-  if (serverInfo.status === 'disconnected' && options.reconnectServer) {
+  if (
+    serverInfo.status === 'disconnected' &&
+    options.reconnectServer &&
+    (options.shouldRetry ? options.shouldRetry() : true)
+  ) {
     const recovery = serverInfo.recovery ?? { attempts: 0 };
     serverInfo.recovery = recovery;
     // Equal jitter keeps retries spread out, bounded between 5 seconds and 5 minutes.

@@ -106,6 +106,46 @@ export const closeServerRuntime = (serverInfo: ServerInfo): void => {
   logger.log('Closed MCP server client and transport');
 };
 
+export const closeServerRuntimeAsync = async (
+  serverInfo: ServerInfo,
+  timeoutMs = 10_000,
+): Promise<void> => {
+  clearIdleShutdown(serverInfo);
+  if (serverInfo.keepAliveIntervalId) {
+    clearInterval(serverInfo.keepAliveIntervalId);
+    serverInfo.keepAliveIntervalId = undefined;
+  }
+  serverInfo.recovery = undefined;
+  const client = serverInfo.client;
+  const transport = serverInfo.transport;
+  if (client) client.onclose = undefined;
+  serverInfo.client = undefined;
+  serverInfo.transport = undefined;
+  serverInfo.status = 'disconnected';
+
+  const closeWork = (async () => {
+    try {
+      if (client && client.transport === transport) await client.close();
+      else {
+        if (client) await client.close().catch(() => undefined);
+        if (transport) await transport.close();
+      }
+    } catch {
+      logger.warn(`Error closing transport asynchronously for ${serverInfo.name}`);
+    }
+  })();
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, timeoutMs);
+    timer.unref?.();
+  });
+  try {
+    await Promise.race([closeWork, timeout]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+};
+
 // Connection construction and capability publication remain owned by the hub.
 // The lifecycle only manages wake-up, in-flight calls, and idle shutdown.
 export const createOnDemandLifecycle = (dependencies: OnDemandLifecycleDependencies) => {

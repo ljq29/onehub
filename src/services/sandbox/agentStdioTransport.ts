@@ -3,6 +3,9 @@ import type { JSONRPCMessage, Transport } from '@modelcontextprotocol/client';
 
 export interface AgentSpawnRequest {
   processKey: string;
+  serverName?: string;
+  runnerCommand?: string;
+  runnerArgs?: string[];
   uidClass: 'shared' | 'personal';
   principalHash?: string;
   command: string;
@@ -26,6 +29,7 @@ export interface AgentStdioTransportOptions {
 export interface AgentProcessSnapshot {
   processId: string;
   processKey?: string;
+  serverName?: string;
   pid?: number;
   rssMb?: number;
   cpuPct?: number;
@@ -186,7 +190,10 @@ export class AgentStdioTransport implements Transport {
   }
 
   private async doStart(): Promise<void> {
-    const payload = Buffer.from(JSON.stringify(this.options.spawnRequest), 'utf8');
+    const payload = Buffer.from(
+      JSON.stringify({ serverName: this.options.serverName, ...this.options.spawnRequest }),
+      'utf8',
+    );
     const { status, body } = await requestRaw(
       this.options.baseUrl,
       'POST',

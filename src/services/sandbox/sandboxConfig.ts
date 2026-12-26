@@ -103,6 +103,23 @@ export const resolveSandboxSettings = (): SandboxSettings => {
   };
 };
 
+export const mergeLiveSandboxSettings = (base: SandboxSettings): SandboxSettings => {
+  const sr = getCachedSystemConfig()?.stdioRuntime;
+  return {
+    ...base,
+    ...(sr?.enabled !== undefined ? { enabled: sr.enabled } : {}),
+    ...(sr?.defaultMemoryMb !== undefined ? { defaultMemoryMb: sr.defaultMemoryMb } : {}),
+    ...(sr?.defaultCpus !== undefined ? { defaultCpus: sr.defaultCpus } : {}),
+    ...(sr?.pidsLimit !== undefined ? { pidsLimit: sr.pidsLimit } : {}),
+    ...(sr?.startTimeoutMs !== undefined ? { startTimeoutMs: sr.startTimeoutMs } : {}),
+    ...(sr?.defaultMode !== undefined ? { defaultMode: sr.defaultMode } : {}),
+    ...(sr?.fallbackToLocalOnPoolOffline !== undefined
+      ? { fallbackToLocalOnPoolOffline: sr.fallbackToLocalOnPoolOffline }
+      : {}),
+    ...(sr?.defaultImage ? { image: sr.defaultImage } : {}),
+  };
+};
+
 export const isSandboxRuntimeEnabled = (settings = resolveSandboxSettings()): boolean =>
   settings.enabled;
 

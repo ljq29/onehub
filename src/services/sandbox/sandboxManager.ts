@@ -1,10 +1,10 @@
 import net from 'node:net';
 import { logger } from '../../utils/logger.js';
-import { getCachedSystemConfig } from '../../utils/systemConfigCache.js';
 import { withServerLogContext } from '../../utils/serverLogContext.js';
 import type { SandboxProfile, ServerConfig } from '../../types/index.js';
 import {
   buildSandboxSpec,
+  mergeLiveSandboxSettings,
   resolveSandboxDecision,
   resolveSandboxSettings,
   sandboxDataVolumeName,
@@ -108,7 +108,7 @@ export class SandboxService {
   private locks = new Map<string, Promise<unknown>>();
   private dindStartChain: Promise<void> = Promise.resolve();
   private logFollowers = new Map<string, () => void>();
-  private leases = new Map<string, { serverName: string; count: number }>();
+  private leases = new Map<string, { serverName: string; count: number; profile: SandboxProfile }>();
 
   constructor(
     client: DockerEngineClient,
@@ -186,10 +186,10 @@ export class SandboxService {
     }
   }
 
-  private acquireLease(containerId: string, serverName: string): void {
+  private acquireLease(containerId: string, serverName: string, profile: SandboxProfile): void {
     const existing = this.leases.get(containerId);
     if (existing) existing.count += 1;
-    else this.leases.set(containerId, { serverName, count: 1 });
+    else this.leases.set(containerId, { serverName, count: 1, profile });
   }
 
   private clearLeasesForServer(serverName: string): void {
@@ -206,6 +206,11 @@ export class SandboxService {
       return;
     }
     this.leases.delete(containerId);
+    // General sandboxes stay warm across reconnects and MCP package refreshes;
+    // their lifecycle is governed by configHash and explicit removal/reconcile.
+    if (lease.profile === 'general') {
+      return;
+    }
     await this.withLock(lease.serverName, async () => {
       const containers = await this.findContainersForServer(lease.serverName).catch(() => []);
       const target = containers.find((candidate) => candidate.Id === containerId);
@@ -316,21 +321,10 @@ export class SandboxService {
     name: string,
     config: ServerConfig,
     env: Record<string, string> = {},
+    options?: { acquireLease?: boolean },
   ): Promise<SandboxHandle> {
-    const sr = getCachedSystemConfig()?.stdioRuntime;
-    const liveSettings: SandboxSettings = {
-      ...this.settings,
-      ...(sr?.enabled !== undefined ? { enabled: sr.enabled } : {}),
-      ...(sr?.defaultMemoryMb !== undefined ? { defaultMemoryMb: sr.defaultMemoryMb } : {}),
-      ...(sr?.defaultCpus !== undefined ? { defaultCpus: sr.defaultCpus } : {}),
-      ...(sr?.pidsLimit !== undefined ? { pidsLimit: sr.pidsLimit } : {}),
-      ...(sr?.startTimeoutMs !== undefined ? { startTimeoutMs: sr.startTimeoutMs } : {}),
-      ...(sr?.defaultMode !== undefined ? { defaultMode: sr.defaultMode } : {}),
-      ...(sr?.fallbackToLocalOnPoolOffline !== undefined
-        ? { fallbackToLocalOnPoolOffline: sr.fallbackToLocalOnPoolOffline }
-        : {}),
-      ...(sr?.defaultImage ? { image: sr.defaultImage } : {}),
-    };
+    const shouldLease = options?.acquireLease !== false;
+    const liveSettings = mergeLiveSandboxSettings(this.settings);
     const decision = resolveSandboxDecision(config, liveSettings);
     if (!decision.enabled) {
       throw new Error(`Server "${name}" is not eligible for sandbox execution: ${decision.reason}`);
@@ -348,7 +342,7 @@ export class SandboxService {
           const port = extractAssignedPort(inspected);
           if (port) {
             if (!spec.useAgent) this.attachLogFollower(name, container.Id);
-            this.acquireLease(container.Id, name);
+            if (shouldLease) this.acquireLease(container.Id, name, spec.profile);
             const baseUrl = `http://${this.settings.host}:${port}`;
             return {
               url: spec.useAgent ? baseUrl : `${baseUrl}/mcp`,
@@ -406,7 +400,7 @@ export class SandboxService {
           logger.log(
             `Sandbox container ready for ${name}: ${spec.containerName} on ${this.settings.host}:${port}`,
           );
-          this.acquireLease(containerId, name);
+          if (shouldLease) this.acquireLease(containerId, name, spec.profile);
           const baseUrl = `http://${this.settings.host}:${port}`;
           if (!spec.useAgent) this.attachLogFollower(name, containerId);
           return {
@@ -500,6 +494,33 @@ export class SandboxService {
     });
   }
 
+  async reconcileOrphans(expected: SandboxReconcileTarget[]): Promise<number> {
+    const expectedByServer = new Map(expected.map((entry) => [entry.serverName, entry]));
+    const containers = await this.client.listContainers(MANAGED_LABEL_FILTERS).catch(() => []);
+    let removed = 0;
+    for (const container of containers) {
+      if (container.Labels?.[SANDBOX_LABEL_MANAGED] !== '1') continue;
+      const kind = container.Labels?.[SANDBOX_LABEL_KIND] ?? 'container';
+      if (kind !== 'container') continue;
+      const serverName = container.Labels?.[SANDBOX_LABEL_SERVER] || '';
+      const target = serverName ? expectedByServer.get(serverName) : undefined;
+      const profileMismatch = target
+        ? container.Labels?.['onehub.profile'] !== target.profile
+        : false;
+      const hashMismatch =
+        target?.useAgent !== false &&
+        target !== undefined &&
+        container.Labels?.['onehub.config-hash'] !== target.configHash;
+      const notRunning = container.State !== 'running';
+      if (!target || profileMismatch || hashMismatch || notRunning) {
+        await this.stopAndRemoveContainer(container.Id);
+        this.leases.delete(container.Id);
+        removed += 1;
+      }
+    }
+    return removed;
+  }
+
   async cleanupAll(): Promise<number> {
     let removed = 0;
     const containers = await this.client.listContainers(MANAGED_LABEL_FILTERS).catch(() => []);
@@ -522,6 +543,13 @@ export class SandboxService {
     this.leases.clear();
     return removed;
   }
+}
+
+export interface SandboxReconcileTarget {
+  serverName: string;
+  profile: SandboxProfile;
+  configHash: string;
+  useAgent: boolean;
 }
 
 let defaultService: { key: string; service: SandboxService } | null = null;
@@ -551,7 +579,8 @@ export const ensureSandbox = (
   name: string,
   config: ServerConfig,
   env: Record<string, string> = {},
-): Promise<SandboxHandle> => getSandboxService().ensure(name, config, env);
+  options?: { acquireLease?: boolean },
+): Promise<SandboxHandle> => getSandboxService().ensure(name, config, env, options);
 
 export const releaseSandbox = (containerId: string): Promise<void> =>
   getSandboxService().release(containerId);
@@ -559,4 +588,6 @@ export const releaseSandbox = (containerId: string): Promise<void> =>
 export const removeSandbox = (name: string, options?: { purgeHome?: boolean }): Promise<void> =>
   getSandboxService().remove(name, options);
 
-export const cleanupOrphanSandboxes = (): Promise<number> => getSandboxService().cleanupAll();
+export const cleanupOrphanSandboxes = (
+  expected: SandboxReconcileTarget[],
+): Promise<number> => getSandboxService().reconcileOrphans(expected);

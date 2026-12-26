@@ -322,6 +322,8 @@ Settings stored in **Settings → Sandboxes & Containers** are saved to
 `systemConfig.stdioRuntime` (persisted in `mcp_settings.json` or the database),
 so they survive container restarts and image upgrades without stack env vars.
 
+Package upgrades, cache refreshes (**Reinstall / refresh cache** or **Upgrade to v…**), pause/resume, and uninstall are coordinated by the in-container agent (Lifecycle Agent v2 when the sandbox image supports `lifecycle-v1`) and exposed on the hub under `/api/servers/:name/lifecycle` (`POST` to start, `GET /api/servers/:name/lifecycle/:operationId` for progress). Upgrading or reinstalling an MCP package only stops and respawns that MCP child process: it never restarts the outer DinD daemon, never recreates a general sandbox or shared pool container, and never deletes `/home/mcp` or `/data/users/*` volumes. General sandbox containers are also kept when their last connection lease is released, and hub startup reconciles orphaned/stale sandbox containers instead of wiping all of them. For agents advertising `lifecycle-v1`, `npx` upgrades prefetch the tarball into the npm cache (`npm cache add`) while the old process keeps serving, back up the matching `_npx` directory before switching, verify the MCP handshake from the hub, and commit or automatically roll back (`POST /v1/lifecycle/:id/commit` and `/rollback`, with a 120s verification timeout). Older sandbox images use a non-destructive fallback (in-container cache cleaner for shared caches plus a per-principal pre-spawn cache clean for personal directories) without replacing containers. Pool `npx` upgrades clear matching `_npx` entries on every healthy non-draining runner, and shared pool SIGTERM uses graceful drain (stops new spawns, reports `draining: true`, waits for active processes up to `AGENT_DRAIN_TIMEOUT_MS` before exiting). `uninstall` clears the package cache and leaves the server disabled so it does not auto-reinstall; personal login state is kept. Use `POST /api/servers/:name/sandbox/rebuild` only to intentionally roll one sandbox container shell onto a new sandbox image while keeping its volumes; pin `onehub-sandbox` by immutable `sha-…` tags because the hub does not re-pull a tag that already exists in DinD.
+
 | Variable | Default | Description |
 | --- | --- | --- |
 | `MCP_SANDBOX_ENABLED` | `false` | Fallback container runtime switch when `systemConfig.stdioRuntime.enabled` is not set in Settings. |
@@ -336,6 +338,9 @@ so they survive container restarts and image upgrades without stack env vars.
 | `MCP_SANDBOX_PIDS_LIMIT` | `256` | Fallback per-container PIDs limit when not set in Settings. |
 | `MCP_SANDBOX_START_TIMEOUT_MS` | `60000` | Fallback container start timeout when not set in Settings. |
 | `MCP_SANDBOX_MAX_MEMORY_MB` | `0` | Fallback overview memory budget when not set in Settings. |
+| `AGENT_DRAIN_TIMEOUT_MS` | `20000` | Maximum milliseconds a Pool/sandbox agent waits for active MCP child processes to finish on SIGTERM drain before killing leftovers and exiting (container `stop_grace_period` should exceed it). |
+| `AGENT_LIFECYCLE_VERIFY_TIMEOUT_MS` | `120000` | Milliseconds an agent waits in `awaiting-verify` after package switch before automatically rolling back if the hub never calls commit. |
+| `AGENT_DISCONNECT_GRACE_MS` | `10000` | Milliseconds a detached child process may stay without any attached `/stream` reader before orphan cleanup kills it. |
 | `MCP_SANDBOX_USE_MCP_PROXY` | `false` | Emergency fallback: when `true`, non-personal-credential isolated/general sandboxes use the legacy `mcp-proxy` HTTP transport instead of the unified agent. |
 
 For shared pools, Pool containers listen for agent HTTP requests on an internal

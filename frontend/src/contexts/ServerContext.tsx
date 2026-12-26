@@ -1,6 +1,13 @@
 import React, { createContext, useState, useEffect, useRef, useCallback, useContext } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Server, ServerConfig, ApiResponse } from '@/types';
+import {
+  Server,
+  ServerConfig,
+  ApiResponse,
+  ServerLifecycleAction,
+  ServerLifecycleOperation,
+  ServerLifecycleResult,
+} from '@/types';
 import { createServerPollingPolicy } from '@/utils/serverPolling';
 import { applyServerListPatch } from '@/utils/serverListState';
 import { subscribeToOAuthCallbacks } from '@/utils/oauthCallbackChannel';
@@ -34,6 +41,12 @@ interface ServerContextType {
   handleServerVisibilityChange: (server: Server, visibility: 'private' | 'group' | 'public') => Promise<boolean>;
   handleServerReload: (server: Server) => Promise<boolean>;
   handleServerReinstall: (server: Server) => Promise<boolean>;
+  handleServerLifecycle: (
+    server: Server,
+    action: ServerLifecycleAction,
+    targetVersion?: string,
+    onProgress?: (operation: ServerLifecycleOperation) => void,
+  ) => Promise<ServerLifecycleResult>;
   handleServerOAuthDisconnect: (server: Server) => Promise<boolean>;
 }
 
@@ -307,29 +320,84 @@ export const ServerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [t, triggerRefresh],
   );
 
-  const handleServerReinstall = useCallback(
-    async (server: Server) => {
+  const handleServerLifecycle = useCallback(
+    async (
+      server: Server,
+      action: ServerLifecycleAction,
+      targetVersion?: string,
+      onProgress?: (operation: ServerLifecycleOperation) => void,
+    ): Promise<ServerLifecycleResult> => {
       try {
         const encodedServerName = encodeURIComponent(server.name);
-        const result = await apiPost(`/servers/${encodedServerName}/reinstall`, {});
+        const result = await apiPost(`/servers/${encodedServerName}/lifecycle`, {
+          action,
+          ...(targetVersion ? { targetVersion } : {}),
+        });
 
-        if (!result || !result.success) {
-          console.error('Failed to reinstall server', { serverName: server.name, result });
-          setError(result?.message || t('server.reinstallError', { serverName: server.name }));
-          return false;
+        if (!result || !result.success || !result.operation?.id) {
+          const message = result?.message || t('server.lifecycleFailed');
+          setError(message);
+          return { success: false, message, status: 'failed' };
         }
 
-        // Keep polling while the background connection and version checks finish.
-        packageRefreshUntilRef.current = Date.now() + 60000;
+        const operationId = result.operation.id;
+        packageRefreshUntilRef.current = Date.now() + 5 * 60_000;
         triggerRefresh();
-        return true;
+
+        const deadline = Date.now() + 5 * 60_000;
+        while (Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+          let poll: { success?: boolean; operation?: ServerLifecycleOperation } | null = null;
+          try {
+            poll = await apiGet(`/servers/${encodedServerName}/lifecycle/${operationId}`);
+          } catch {
+            poll = null;
+          }
+          const operation = poll?.success ? poll.operation : undefined;
+          if (!operation) {
+            // Hub restarted or operation expired: stop polling and let list refresh show truth.
+            packageRefreshUntilRef.current = Date.now() + 15_000;
+            triggerRefresh();
+            return {
+              success: false,
+              message: t('server.lifecycleTimeout'),
+              status: 'failed',
+            };
+          }
+          onProgress?.(operation);
+          if (
+            operation.status === 'succeeded' ||
+            operation.status === 'failed' ||
+            operation.status === 'rolled-back'
+          ) {
+            packageRefreshUntilRef.current = Date.now() + 30_000;
+            triggerRefresh();
+            return {
+              success: operation.status === 'succeeded',
+              message: operation.message || operation.error,
+              status: operation.status,
+            };
+          }
+        }
+
+        packageRefreshUntilRef.current = Date.now() + 15_000;
+        triggerRefresh();
+        return { success: false, message: t('server.lifecycleTimeout'), status: 'failed' };
       } catch (err) {
-        console.error('Error reinstalling server', { serverName: server.name, err });
-        setError(err instanceof Error ? err.message : String(err));
-        return false;
+        const message = err instanceof Error ? err.message : String(err);
+        setError(message);
+        return { success: false, message, status: 'failed' };
       }
     },
     [t, triggerRefresh],
+  );
+
+  const handleServerReinstall = useCallback(
+    async (server: Server) => {
+      const result = await handleServerLifecycle(server, 'reinstall');
+      return result.success;
+    },
+    [handleServerLifecycle],
   );
 
   const handleServerOAuthDisconnect = useCallback(
@@ -391,6 +459,7 @@ export const ServerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     handleServerVisibilityChange,
     handleServerReload,
     handleServerReinstall,
+    handleServerLifecycle,
     handleServerOAuthDisconnect,
   };
 

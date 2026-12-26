@@ -72,6 +72,34 @@ export class PrincipalRuntimeService {
     credentialBindingEvents.on('invalidate', (filter) => this.invalidate(filter));
   }
 
+  async drainServer(serverName: string, timeoutMs = 15_000): Promise<void> {
+    const tasks: Array<Promise<unknown>> = [];
+    for (const [key, entry] of this.entries) {
+      if (entry.serverName !== serverName) continue;
+      entry.valid = false;
+      if (entry.timer) clearTimeout(entry.timer);
+      this.entries.delete(key);
+      tasks.push(entry.promise.then((info) => this.close(info), () => undefined));
+    }
+    for (const [key, item] of this.idleCatalogs) {
+      if (item.info.name === serverName) this.idleCatalogs.delete(key);
+    }
+    for (const [key, item] of this.toolCatalogs) {
+      if (item.serverName === serverName) this.toolCatalogs.delete(key);
+    }
+    if (tasks.length === 0) return;
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, timeoutMs);
+      timer.unref?.();
+    });
+    try {
+      await Promise.race([Promise.allSettled(tasks).then(() => undefined), timeout]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
   invalidate(filter: { serverName?: string; username?: string } = {}): void {
     for (const [key, { info }] of this.idleCatalogs) {
       if (filter.serverName !== undefined && info.name !== filter.serverName) continue;

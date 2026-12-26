@@ -274,3 +274,13 @@ OneHub 启动时只读取工作目录下的 `.env` 一个文件，不会读取 `
 例如配置 `PORT=6001`、`BASE_PATH=/mcp_manage` 和 `SMART_ROUTING_PATH=my_smart` 后，Streamable HTTP 连接地址为 `http://localhost:6001/mcp_manage/mcp/my_smart`。追加 `/<group>` 可限定到分组；在 `/mcp` 前加 `/<user>` 可使用用户范围路由。旧版客户端使用的 `/sse` 同样支持该别名。
 
 配置的路径段将保留给智能路由。启动时若存在同名服务器、分组或分组 ID，将明确报错；后续配置写入也拒绝新增冲突。请先修改路径段或重命名冲突目标。修改路径段后需要重启，并更新使用旧自定义地址的客户端；`$smart` 始终保留兼容，CLI 也继续使用该入口。此配置不改变鉴权和权限范围。
+
+## 容器运行模式与生命周期管理器
+
+stdio MCP 服务支持四种运行模式（全局在 **Settings → Sandboxes & Containers** 设置，或单服务通过 `sandbox.profile` 指定）：隔离沙箱（`sandbox: true` / `profile: "sandbox"`，DinD 中每服务一个 `onehub-sandbox-*` 容器、只读根目录、独立网络）、通用沙箱（`profile: "general"`，DinD 中每服务一个 `onehub-general-*` 容器、可写根目录、共享 `onehub-sb-general` 网络）、共用容器池（`profile: "shared"`，子进程跑在常驻 Pool 容器中，需 Stack 配置 `MCP_GENERAL_SANDBOX` 与 `MCP_SHARED_POOL_TOKEN`）和本机容器（`sandbox: false` / `profile: "local"`）。
+
+在 Hub 的容器管理器中，升级包（版本弹窗的 **升级到 v…** 或 **重新安装 / 刷新缓存**）、暂停/恢复和卸载只停止并重新拉起该 MCP 子进程：不会重启外层 DinD 守护容器（`mcphub-dind`），不会重建通用沙箱或共用池容器，也不会删除 `/home/mcp` 或 `/data/users/*` 卷（个人配置与登录态保留）。通用沙箱在最后一个连接租约释放后仍保持容器常驻，Hub 启动时只做按期望状态对账（只清理服务已删除、模式不符或 `configHash` 变化的容器），不再全量删除。共用池 `npx` 升级会在所有健康且非 draining 的 runner 上精准清理该包的 `_npx` 条目，`uvx` 注入 `--refresh`。`uninstall` 清包缓存并将服务置为停用（`enabled=false`）以防自动重装。
+
+沙箱内常驻管理进程（`agent.cjs`）通过受 Bearer Token 保护的 HTTP 接口提供服务：`/healthz` 上报 `agentVersion` 与 `capabilities`；v2 接口包括 `POST /v1/lifecycle`（`install/upgrade/reinstall/pause/resume/uninstall/restart` 异步任务）、`GET /v1/lifecycle/:id`、`POST /v1/lifecycle/:id/commit` 与 `/rollback`、`POST /v1/cache/clear`。`lifecycle-v1` 模式下 `npx` 升级先在旧进程继续服务时用 `npm cache add` 预热 tarball 到 `_cacache`，再优雅停止旧子进程并将匹配 `_npx` 目录改名备份（`.bak-<id>`），Hub 重连完成 MCP 握手验证后 commit 清理备份，失败或超过 `AGENT_LIFECYCLE_VERIFY_TIMEOUT_MS`（默认 120 秒）自动恢复备份回滚。旧版沙箱镜像自动走非破坏回退（共享缓存清理短任务 + 个人进程下次启动前以本人 UID 清理自己的 `_npx`），无需先换沙箱镜像。Pool 容器收到 SIGTERM 时执行真 drain：停接新进程、持续心跳上报 `draining: true`、等待在途进程结束或 `AGENT_DRAIN_TIMEOUT_MS`（默认 20000 毫秒，应小于容器 `stop_grace_period`）后才退出。
+
+Hub 侧对应 API（权限 `server.manage`）：`POST /api/servers/:name/lifecycle`（异步返回 202 与 `operationId`）、`GET /api/servers/:name/lifecycle/:operationId`、`POST /api/servers/:name/sandbox/rebuild`（显式重建单个沙箱容器壳但保留数据卷，用于按需迁移到新沙箱镜像），原 `POST /api/servers/:name/reinstall` 同样改为走该流程。沙箱镜像请使用不可变 `sha-…` tag 固定，Hub 不会重新拉取本地已存在的同名 tag。

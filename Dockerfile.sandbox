@@ -52,7 +52,7 @@ RUN set -eux; \
     rm -rf /tmp/chrome.zip /tmp/chrome-extract; \
     /opt/google/chrome/chrome --version
 
-COPY agent/agent.cjs agent/processMetrics.cjs /opt/onehub-agent/
+COPY agent/agent.cjs agent/processMetrics.cjs agent/packageCache.cjs /opt/onehub-agent/
 
 RUN useradd --create-home --uid 1000 --shell /bin/bash mcp \
  && mkdir -p /home/mcp/.npm /home/mcp/.cache/uv /home/mcp/.cache/ms-playwright /data/users /data/shared/ms-playwright \

@@ -414,6 +414,39 @@ export interface OpenAPISecurityConfig {
 }
 
 // Server types
+export type ServerLifecycleAction =
+  | 'install'
+  | 'upgrade'
+  | 'reinstall'
+  | 'pause'
+  | 'resume'
+  | 'uninstall'
+  | 'restart'
+  | 'rebuild-sandbox';
+
+export interface ServerLifecycleOperation {
+  id: string;
+  serverName: string;
+  action: string;
+  status: string;
+  phase: string;
+  message?: string;
+  error?: string;
+  startedAt: number;
+  finishedAt?: number;
+  previousVersion?: string;
+  currentVersion?: string;
+  targetVersion?: string;
+  logs: string[];
+  legacyFallback?: boolean;
+}
+
+export interface ServerLifecycleResult {
+  success: boolean;
+  message?: string;
+  status?: string;
+}
+
 export interface Server {
   name: string;
   instanceId?: string;
@@ -443,6 +476,7 @@ export interface Server {
   latestVersion?: string;
   updateAvailable?: boolean;
   latestVersionCheckedAt?: string;
+  lifecycle?: { operationId: string; action: string; status: string; phase?: string };
   oauth?: {
     identityMode?: 'shared' | 'personal';
     authorizationUrl?: string;

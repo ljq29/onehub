@@ -51,11 +51,16 @@ import {
   toggleServerStatus,
   reconnectServer,
   waitForServerConnect,
-  reinstallServer,
   updateServerInfoVisibility,
   updateServerInfoMetadata,
   syncServerMetadataEmbedding,
 } from '../services/mcpService.js';
+import {
+  startServerLifecycle,
+  getServerLifecycleOperation,
+  ServerLifecycleError,
+} from '../services/sandbox/sandboxLifecycleService.js';
+import type { ServerLifecycleAction } from '../types/index.js';
 import { clearAllCaches } from '../utils/cacheUtils.js';
 import { enqueueServerCleanup, requestFullResync } from '../services/embeddingSyncScheduler.js';
 import { createSafeJSON } from '../utils/serialization.js';
@@ -2026,21 +2031,132 @@ export const reinstallServerHandler = async (req: Request, res: Response): Promi
       return;
     }
 
-    await reinstallServer(existingServer.name);
+    const operation = await startServerLifecycle(existingServer.name, {
+      action: 'reinstall',
+      refreshCache: true,
+    });
 
-    res.json({
+    res.status(202).json({
       success: true,
-      message: `Server ${name} reinstall initiated`,
+      message: `Server ${name} reinstall started in background`,
+      operationId: operation.id,
+      operation,
     });
   } catch (error) {
     logger.error('Failed to reinstall server:', error);
+    if (error instanceof ServerLifecycleError) {
+      res.status(error.statusCode).json({ success: false, message: error.message });
+      return;
+    }
     const message = error instanceof Error ? error.message : 'Failed to reinstall server';
-    // Validation errors (unsupported command, disabled server) → 400
     if (message.includes('does not support cache refresh') || message.includes('disabled server')) {
       res.status(400).json({ success: false, message });
     } else {
       res.status(500).json({ success: false, message: 'Failed to reinstall server' });
     }
+  }
+};
+
+const VALID_LIFECYCLE_ACTIONS = new Set<string>([
+  'install',
+  'upgrade',
+  'reinstall',
+  'pause',
+  'resume',
+  'uninstall',
+  'restart',
+  'rebuild-sandbox',
+]);
+
+export const startServerLifecycleHandler = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { name } = req.params;
+    if (!name) {
+      res.status(400).json({ success: false, message: 'Server name is required' });
+      return;
+    }
+    const existingServer = await loadAuthorizedServer(req, res, name);
+    if (!existingServer) return;
+
+    const body = (req.body ?? {}) as {
+      action?: unknown;
+      targetVersion?: unknown;
+      refreshCache?: unknown;
+    };
+    const action = typeof body.action === 'string' ? body.action : '';
+    if (!VALID_LIFECYCLE_ACTIONS.has(action)) {
+      res.status(400).json({ success: false, message: 'Invalid lifecycle action' });
+      return;
+    }
+    if (body.targetVersion !== undefined && typeof body.targetVersion !== 'string') {
+      res.status(400).json({ success: false, message: 'targetVersion must be a string' });
+      return;
+    }
+
+    const operation = await startServerLifecycle(existingServer.name, {
+      action: action as ServerLifecycleAction,
+      ...(typeof body.targetVersion === 'string' && body.targetVersion.trim()
+        ? { targetVersion: body.targetVersion.trim() }
+        : {}),
+      ...(typeof body.refreshCache === 'boolean' ? { refreshCache: body.refreshCache } : {}),
+    });
+    res.status(202).json({ success: true, operationId: operation.id, operation });
+  } catch (error) {
+    logger.error('Failed to start server lifecycle operation:', error);
+    if (error instanceof ServerLifecycleError) {
+      res.status(error.statusCode).json({ success: false, message: error.message });
+      return;
+    }
+    const message = error instanceof Error ? error.message : 'Failed to start lifecycle operation';
+    res.status(500).json({ success: false, message });
+  }
+};
+
+export const getServerLifecycleOperationHandler = async (
+  req: Request,
+  res: Response,
+): Promise<void> => {
+  try {
+    const { name, operationId } = req.params;
+    if (!name || !operationId) {
+      res.status(400).json({ success: false, message: 'Server name and operation ID are required' });
+      return;
+    }
+    const existingServer = await loadAuthorizedServer(req, res, name);
+    if (!existingServer) return;
+
+    const operation = await getServerLifecycleOperation(existingServer.name, operationId);
+    if (!operation) {
+      res.status(404).json({ success: false, message: 'Lifecycle operation not found' });
+      return;
+    }
+    res.json({ success: true, operation });
+  } catch (error) {
+    logger.error('Failed to get server lifecycle operation:', error);
+    res.status(500).json({ success: false, message: 'Failed to get lifecycle operation' });
+  }
+};
+
+export const rebuildServerSandboxHandler = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { name } = req.params;
+    if (!name) {
+      res.status(400).json({ success: false, message: 'Server name is required' });
+      return;
+    }
+    const existingServer = await loadAuthorizedServer(req, res, name);
+    if (!existingServer) return;
+
+    const operation = await startServerLifecycle(existingServer.name, { action: 'rebuild-sandbox' });
+    res.status(202).json({ success: true, operationId: operation.id, operation });
+  } catch (error) {
+    logger.error('Failed to start sandbox rebuild:', error);
+    if (error instanceof ServerLifecycleError) {
+      res.status(error.statusCode).json({ success: false, message: error.message });
+      return;
+    }
+    const message = error instanceof Error ? error.message : 'Failed to rebuild sandbox container';
+    res.status(500).json({ success: false, message });
   }
 };
 

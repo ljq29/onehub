@@ -942,6 +942,46 @@ export interface OpenAPISecurityConfig {
   };
 }
 
+export type ServerLifecycleAction =
+  | 'install'
+  | 'upgrade'
+  | 'reinstall'
+  | 'pause'
+  | 'resume'
+  | 'uninstall'
+  | 'restart'
+  | 'rebuild-sandbox';
+
+export type ServerLifecycleOperationStatus =
+  | 'queued'
+  | 'running'
+  | 'succeeded'
+  | 'failed'
+  | 'rolled-back';
+
+export interface ServerLifecycleOperationDto {
+  id: string;
+  serverName: string;
+  action: ServerLifecycleAction;
+  status: ServerLifecycleOperationStatus;
+  phase: string;
+  message?: string;
+  error?: string;
+  startedAt: number;
+  finishedAt?: number;
+  previousVersion?: string;
+  currentVersion?: string;
+  targetVersion?: string;
+  logs: string[];
+  legacyFallback?: boolean;
+}
+
+export interface StartServerLifecycleRequest {
+  action: ServerLifecycleAction;
+  targetVersion?: string;
+  refreshCache?: boolean;
+}
+
 // Information about a server's status and tools
 export interface ServerInfo {
   capabilityCache?: CapabilityCacheStatus;
@@ -1007,6 +1047,7 @@ export interface ServerInfo {
    * child actually came up awaits this instead of reading `status` once.
    */
   connectingPromise?: Promise<void>;
+  lifecycle?: { operationId: string; action: string; status: string; phase?: string };
   activeToolCalls?: number; // Calls holding the on-demand runtime awake, including cold starts
   idleTimeoutId?: NodeJS.Timeout; // Timer ID for idle-shutdown (cleared/reset on each tool call)
   lastUsedAt?: number; // Timestamp of last tool call (ms since epoch)

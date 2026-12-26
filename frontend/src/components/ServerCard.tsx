@@ -24,7 +24,14 @@ import {
   Package,
   type LucideIcon,
 } from 'lucide-react';
-import { Server, ServerCost, ServerResourceUsage } from '@/types';
+import {
+  Server,
+  ServerCost,
+  ServerResourceUsage,
+  ServerLifecycleAction,
+  ServerLifecycleOperation,
+  ServerLifecycleResult,
+} from '@/types';
 import { formatTokens } from '@/utils/contextCost';
 import { ServerStatusDot } from '@/components/ui/StatusDot';
 import ToolCard from '@/components/ui/ToolCard';
@@ -69,6 +76,12 @@ interface ServerCardProps {
   onRefresh?: () => void;
   onReload?: (server: Server) => Promise<boolean>;
   onReinstall?: (server: Server) => Promise<boolean>;
+  onLifecycle?: (
+    server: Server,
+    action: ServerLifecycleAction,
+    targetVersion?: string,
+    onProgress?: (operation: ServerLifecycleOperation) => void,
+  ) => Promise<ServerLifecycleResult>;
   onOAuthDisconnect?: (server: Server) => Promise<boolean>;
 }
 
@@ -171,6 +184,7 @@ const ServerCard = ({
   onRefresh,
   onReload,
   onReinstall,
+  onLifecycle,
   onOAuthDisconnect,
 }: ServerCardProps) => {
   const { t } = useTranslation();
@@ -205,6 +219,7 @@ const ServerCard = ({
   const [isUpdatingVisibility, setIsUpdatingVisibility] = useState(false);
   const [isReloading, setIsReloading] = useState(false);
   const [isReinstalling, setIsReinstalling] = useState(false);
+  const [lifecyclePhase, setLifecyclePhase] = useState('');
   const [isDisconnectingOAuth, setIsDisconnectingOAuth] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
   const [showErrorPopover, setShowErrorPopover] = useState(false);
@@ -325,14 +340,59 @@ const ServerCard = ({
     }
   };
 
+  const lifecyclePhaseLabel = (phase: string): string => {
+    const labels: Record<string, string> = {
+      queued: t('server.lifecyclePhaseQueued'),
+      prefetching: t('server.lifecyclePhasePrefetching'),
+      stopping: t('server.lifecyclePhaseStopping'),
+      switching: t('server.lifecyclePhaseSwitching'),
+      cleaning: t('server.lifecyclePhaseCleaning'),
+      'awaiting-verify': t('server.lifecyclePhaseAwaitingVerify'),
+      verifying: t('server.lifecyclePhaseVerifying'),
+      committing: t('server.lifecyclePhaseCommitting'),
+      'rolling-back': t('server.lifecyclePhaseRollingBack'),
+      done: t('server.lifecyclePhaseDone'),
+    };
+    return labels[phase] || phase || t('server.lifecyclePhaseQueued');
+  };
+
+  const runLifecycleAction = async (action: ServerLifecycleAction, targetVersion?: string) => {
+    setShowMenu(false);
+    if (!canManage || isReinstalling || !onLifecycle) return;
+    setIsReinstalling(true);
+    setLifecyclePhase('queued');
+    try {
+      const result = await onLifecycle(server, action, targetVersion, (operation) => {
+        setLifecyclePhase(operation.phase);
+      });
+      if (result.status === 'rolled-back') {
+        showToast(result.message || t('server.lifecycleRolledBack'), 'warning');
+      } else if (result.success) {
+        showToast(result.message || t('server.reinstallSuccess'), 'success');
+      } else {
+        showToast(
+          result.message || t('server.reinstallError', { serverName: server.name }),
+          'error',
+        );
+      }
+    } finally {
+      setIsReinstalling(false);
+      setLifecyclePhase('');
+    }
+  };
+
   const handleReinstall = async () => {
+    if (onLifecycle) {
+      await runLifecycleAction('reinstall');
+      return;
+    }
     setShowMenu(false);
     if (!canManage || isReinstalling || !onReinstall) return;
     setIsReinstalling(true);
     try {
       const success = await onReinstall(server);
       if (success) {
-        showToast(t('server.reinstallSuccess') || 'Server reinstall initiated', 'success');
+        showToast(t('server.reinstallSuccess'), 'success');
       } else {
         showToast(
           t('server.reinstallError', { serverName: server.name }) || 'Failed to reinstall',
@@ -1023,6 +1083,11 @@ const ServerCard = ({
                               </div>
                             )}
 
+                            {isReinstalling && (
+                              <div className="text-[11px] mt-2 text-right" style={{ color: 'var(--hub-warn)' }}>
+                                {t('server.lifecycleRunning', { phase: lifecyclePhaseLabel(lifecyclePhase) })}
+                              </div>
+                            )}
                             <div className="flex flex-wrap justify-end gap-2 mt-2.5">
                               {canManage && onEdit && (
                                 <button
@@ -1037,10 +1102,25 @@ const ServerCard = ({
                                   {t('server.edit')}
                                 </button>
                               )}
-                              {canManage && onReinstall && enabled && (
+                              {canManage && onLifecycle && enabled && server.updateAvailable && server.latestVersion && server.latestVersion !== server.packageVersion && (
                                 <button
                                   type="button"
                                   className="hub-btn primary text-[11.5px]"
+                                  disabled={isReinstalling}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setShowVersionPopover(false);
+                                    void runLifecycleAction('upgrade', server.latestVersion);
+                                  }}
+                                >
+                                  <DownloadCloud size={12} />
+                                  {t('server.upgradeToVersion', { version: server.latestVersion })}
+                                </button>
+                              )}
+                              {canManage && (onReinstall || onLifecycle) && enabled && (
+                                <button
+                                  type="button"
+                                  className={`hub-btn text-[11.5px] ${!(onLifecycle && server.updateAvailable && server.latestVersion && server.latestVersion !== server.packageVersion) ? 'primary' : ''}`}
                                   disabled={isReinstalling}
                                   onClick={(e) => {
                                     e.stopPropagation();

@@ -439,6 +439,77 @@ export const buildPinnedPackageSpec = (
 ): string => (command === 'uvx' ? `${packageName}==${version}` : `${packageName}@${version}`);
 
 /**
+ * Replace only the package spec token in a runner command's args with a pinned
+ * spec (used for a single rollback spawn, never persisted).
+ */
+export const pinRunnerPackageArg = (
+  command: string,
+  args: string[],
+  pinnedSpec: string,
+): string[] => {
+  const next = [...args];
+  if (command === 'npx') {
+    const valueFlags = new Set(NPX_VALUE_OPTIONS);
+    for (let i = 0; i < next.length; i += 1) {
+      const arg = next[i];
+      if (arg === '--') {
+        if (next[i + 1] !== undefined) next[i + 1] = pinnedSpec;
+        return next;
+      }
+      if (arg === '-p' || arg === '--package') {
+        if (next[i + 1] !== undefined) next[i + 1] = pinnedSpec;
+        return next;
+      }
+      if (arg.startsWith('--package=')) {
+        next[i] = `--package=${pinnedSpec}`;
+        return next;
+      }
+      if (arg === '-c' || arg === '--call' || arg.startsWith('--call=')) return next;
+      if (valueFlags.has(arg)) {
+        i += 1;
+        continue;
+      }
+      if (arg.startsWith('-')) continue;
+      next[i] = pinnedSpec;
+      return next;
+    }
+    return [pinnedSpec, ...next];
+  }
+  if (command === 'uvx') {
+    const valueOptions = new Set([
+      '--from', '--with', '-w', '--with-editable', '--with-requirements', '-c', '--constraints',
+      '-b', '--build-constraints', '--overrides', '--env-file', '--python-platform', '--torch-backend',
+      '-p', '--python', '--index', '--default-index', '-i', '--index-url', '--extra-index-url',
+      '-f', '--find-links', '--index-strategy', '--keyring-provider', '-P', '--upgrade-package',
+      '--upgrade-group', '--resolution', '--prerelease', '--prerelease-package', '--fork-strategy',
+    ]);
+    for (let i = 0; i < next.length; i += 1) {
+      const arg = next[i];
+      if (arg === '--') {
+        if (next[i + 1] !== undefined) next[i + 1] = pinnedSpec;
+        return next;
+      }
+      if (arg === '--from') {
+        if (next[i + 1] !== undefined) next[i + 1] = pinnedSpec;
+        return next;
+      }
+      if (arg.startsWith('--from=')) {
+        next[i] = `--from=${pinnedSpec}`;
+        return next;
+      }
+      if (valueOptions.has(arg)) {
+        i += 1;
+        continue;
+      }
+      if (arg.startsWith('-')) continue;
+      next[i] = pinnedSpec;
+      return next;
+    }
+  }
+  return next;
+};
+
+/**
  * PEP 503 name normalization, matching how pip/uv spell dist-info directories:
  * `mcp-server-fetch` and `mcp_server.fetch` both become `mcp_server_fetch`.
  */

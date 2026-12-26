@@ -162,6 +162,7 @@ import fs from 'fs';
 import { captureStdioTreeSafely, killStdioProcessTree } from './mcpStdioLifecycle.js';
 import {
   closeServerRuntime,
+  closeServerRuntimeAsync,
   createOnDemandLifecycle,
   isStdioServer,
 } from './mcpConnectionLifecycle.js';
@@ -172,11 +173,21 @@ export {
 } from './mcpStdioLifecycle.js';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import {
+  buildSandboxSpec,
   isSandboxRuntimeEnabled,
+  mergeLiveSandboxSettings,
   resolveEffectiveRuntimeMode,
   resolveSandboxDecision,
+  resolveSandboxProfileOption,
+  resolveSandboxSettings,
   shouldRunInSandbox,
 } from './sandbox/sandboxConfig.js';
+import {
+  getServerLifecycleGuard,
+  isServerLifecycleBusy,
+  waitForServerLifecycleDone,
+} from './sandbox/lifecycleGuard.js';
+import { buildNpxSelfCleanSpawn } from './sandbox/npxCacheCleanerScript.js';
 import { AgentStdioTransport } from './sandbox/agentStdioTransport.js';
 import { startSharedAgentTransport, waitForSharedPoolAvailable } from './sandbox/sharedPool.js';
 import {
@@ -184,6 +195,7 @@ import {
   ensureSandbox,
   releaseSandbox,
   removeSandbox,
+  type SandboxReconcileTarget,
 } from './sandbox/sandboxManager.js';
 import {
   type Client,
@@ -283,6 +295,8 @@ import { ONEHUB_INSTANCE_CAPABILITIES, isThisOneHubInstance } from '../utils/one
 import {
   supportsCacheRefresh,
   injectRefreshFlag,
+  resolveNpxPackageSpecs,
+  pinRunnerPackageArg,
   clearRunnerCache,
   resolveRunnerPackageVersion,
   resolveRunnerPackageSpec,
@@ -1639,6 +1653,56 @@ const connectUpstream = async <T extends Transport>(
 // Track servers pending a cache-refresh reinstall.
 // Consumed once by createTransportFromConfig on the next reconnect.
 const pendingReinstalls = new Set<string>();
+const lifecycleUvRefreshUntil = new Map<string, number>();
+const npxSelfCleanWindows = new Map<string, { until: number; done: Set<string> }>();
+const oneShotPackageSpecs = new Map<string, string>();
+
+export const queueOneShotPackageSpec = (serverName: string, spec: string): void => {
+  oneShotPackageSpecs.set(serverName, spec);
+};
+
+export const clearOneShotPackageSpec = (serverName: string): void => {
+  oneShotPackageSpecs.delete(serverName);
+};
+
+export const queueRunnerReinstall = (serverName: string): void => {
+  pendingReinstalls.add(serverName);
+};
+
+export const beginLifecycleUvRefreshWindow = (serverName: string, durationMs = 120_000): void => {
+  lifecycleUvRefreshUntil.set(serverName, Date.now() + durationMs);
+};
+
+export const beginNpxSelfCleanWindow = (serverName: string, durationMs = 5 * 60_000): void => {
+  npxSelfCleanWindows.set(serverName, { until: Date.now() + durationMs, done: new Set() });
+};
+
+export const clearLifecycleRefreshWindows = (serverName: string): void => {
+  lifecycleUvRefreshUntil.delete(serverName);
+  npxSelfCleanWindows.delete(serverName);
+  pendingReinstalls.delete(serverName);
+};
+
+const isLifecycleUvRefreshActive = (name: string): boolean => {
+  const until = lifecycleUvRefreshUntil.get(name) || 0;
+  if (until <= Date.now()) {
+    lifecycleUvRefreshUntil.delete(name);
+    return false;
+  }
+  return true;
+};
+
+const consumeNpxSelfCleanForKey = (name: string, key: string): boolean => {
+  const window = npxSelfCleanWindows.get(name);
+  if (!window) return false;
+  if (window.until <= Date.now()) {
+    npxSelfCleanWindows.delete(name);
+    return false;
+  }
+  if (window.done.has(key)) return false;
+  window.done.add(key);
+  return true;
+};
 
 // Test-only helper to set serverInfos directly. Not for production use.
 export const setServerInfosForTest = (infos: ServerInfo[]): void => {
@@ -2528,18 +2592,41 @@ export const createTransportFromConfig = async (
           : undefined;
         const expandedArgs = replaceEnvVars(conf.args ?? [], agentEnv) as string[];
         let resolvedArgs = resolveCredentialArguments(conf, expandedArgs);
-        if (pendingReinstalls.has(name)) {
+        if (pendingReinstalls.has(name) || isLifecycleUvRefreshActive(name)) {
           resolvedArgs = injectRefreshFlag(conf.command, resolvedArgs);
           pendingReinstalls.delete(name);
+        }
+        const oneShotSpec = oneShotPackageSpecs.get(name);
+        if (oneShotSpec) {
+          oneShotPackageSpecs.delete(name);
+          resolvedArgs = pinRunnerPackageArg(conf.command, resolvedArgs, oneShotSpec);
+        }
+        let spawnCommand = conf.command.trim();
+        let spawnArgs = resolvedArgs;
+        let wrappedRunner = false;
+        if (
+          conf.command === 'npx' &&
+          runtimeDecision.mode !== 'shared' &&
+          isPersonalCreds &&
+          consumeNpxSelfCleanForKey(name, principalHash || 'shared')
+        ) {
+          const wrapped = buildNpxSelfCleanSpawn(spawnCommand, spawnArgs, resolveNpxPackageSpecs(spawnArgs));
+          spawnCommand = wrapped.command;
+          spawnArgs = wrapped.args;
+          wrappedRunner = true;
         }
         const maxBufferSize = validateMaxBufferSize(conf.options?.maxBufferSize);
         const processKey = `srv:${name}|${principalHash ? principalHash.slice(0, 16) : 'shared'}`;
         const spawnBase = {
           processKey,
+          serverName: name,
           uidClass: (isPersonalCreds ? 'personal' : 'shared') as 'personal' | 'shared',
           ...(principalHash ? { principalHash } : {}),
-          command: conf.command.trim(),
-          args: resolvedArgs,
+          command: spawnCommand,
+          args: spawnArgs,
+          ...(wrappedRunner
+            ? { runnerCommand: conf.command.trim(), runnerArgs: resolvedArgs }
+            : {}),
           env: agentEnv,
         };
         const isPersonal = isPersonalCreds || hasPersonalAuthentication(conf);
@@ -2671,10 +2758,15 @@ export const createTransportFromConfig = async (
 
     // If this server is pending a reinstall, inject cache-busting flags (uvx only).
     // For npx, the cache directory was already cleared before reconnect.
-    if (pendingReinstalls.has(name)) {
+    if (pendingReinstalls.has(name) || isLifecycleUvRefreshActive(name)) {
       resolvedArgs = injectRefreshFlag(conf.command, resolvedArgs);
       pendingReinstalls.delete(name);
       logger.log(`[${name}] Injected cache refresh flags for reinstall`);
+    }
+    const oneShotLocalSpec = oneShotPackageSpecs.get(name);
+    if (oneShotLocalSpec) {
+      oneShotPackageSpecs.delete(name);
+      resolvedArgs = pinRunnerPackageArg(conf.command, resolvedArgs, oneShotLocalSpec);
     }
 
     const { command: finalCommand, args: finalArgs, generatedConfigPath } = wrapWithProxychains(
@@ -3117,6 +3209,7 @@ const setupServerKeepAlive = (serverInfo: ServerInfo, serverConfig: ServerConfig
       if (current?.client !== client || current.status !== 'connected') return;
       current.status = 'disconnected';
       current.error = 'Upstream connection closed';
+      if (isServerLifecycleBusy(current.name)) return;
       // Only arm stdio recovery after an established connection is lost.
       if (alwaysOnStdio) current.recovery ??= { attempts: 0 };
       setupServerKeepAlive(current, serverConfig);
@@ -3127,6 +3220,7 @@ const setupServerKeepAlive = (serverInfo: ServerInfo, serverConfig: ServerConfig
   withServerLogContext(serverInfo.name, () =>
     setupClientKeepAlive(serverInfo, serverConfig, {
       reconnectServer,
+      shouldRetry: () => !isServerLifecycleBusy(serverInfo.name),
       ...(alwaysOnStdio && serverInfo.recovery
         ? {
             recoverStdio: true,
@@ -3168,7 +3262,8 @@ const stillOwnsStdioRecovery = ({ info, recovery, generation }: StdioRecovery): 
   info.recovery === recovery &&
   info.runtimeGeneration === generation &&
   info.status === 'disconnected' &&
-  info.enabled !== false;
+  info.enabled !== false &&
+  !isServerLifecycleBusy(info.name);
 
 // Forget the logs of servers that are gone. Going by what is left rather than
 // by the removed name also clears lines a removed server wrote afterwards.
@@ -3212,8 +3307,27 @@ const initializeClientsForPass = async (
 
   if (isInit && isSandboxRuntimeEnabled()) {
     try {
-      const removed = await cleanupOrphanSandboxes();
-      if (removed > 0) logger.log(`Removed ${removed} orphaned sandbox container(s) on startup`);
+      const liveSettings = mergeLiveSandboxSettings(resolveSandboxSettings());
+      const expected: SandboxReconcileTarget[] = [];
+      for (const item of allServers) {
+        if (item.enabled === false || !item.command) continue;
+        const desiredMode =
+          item.sandbox === false
+            ? 'local'
+            : item.sandbox === true || (item.sandbox && typeof item.sandbox === 'object')
+              ? resolveSandboxProfileOption(item)
+              : (liveSettings.defaultMode ?? 'shared');
+        if (desiredMode !== 'general' && desiredMode !== 'sandbox') continue;
+        const spec = buildSandboxSpec(item.name, item, liveSettings);
+        expected.push({
+          serverName: item.name,
+          profile: spec.profile,
+          configHash: spec.configHash,
+          useAgent: spec.useAgent,
+        });
+      }
+      const removed = await cleanupOrphanSandboxes(expected);
+      if (removed > 0) logger.log(`Removed ${removed} orphaned or stale sandbox container(s) on startup`);
     } catch (error) {
       logger.warn('Failed to clean up orphaned sandbox containers', {
         error: summarizeErrorForLogging(error),
@@ -4354,6 +4468,7 @@ export const getServersInfo = async (
         config: runtimeConfig,
       }) => {
         const serverConfig = allServers.find((server) => server.name === name);
+        const lifecycleState = getServerLifecycleGuard(name);
         const enabled = serverConfig ? serverConfig.enabled !== false : true;
         const hasHiddenValues = serverConfig && hasHiddenServerValues(serverConfig);
         const resolvedType = inferServerType(serverConfig);
@@ -4431,6 +4546,7 @@ export const getServersInfo = async (
             ? { requestScoped: true }
             : {}),
           // Resolved npx/uvx package version + registry update hint (#1166).
+          ...(lifecycleState ? { lifecycle: { ...lifecycleState } } : {}),
           // Runtime state, kept at the top level like `version` so it can never
           // be round-tripped into a persisted ServerConfig.
           ...(packageVersion ? { packageVersion } : {}),
@@ -4530,14 +4646,28 @@ export const getServerByPendingOAuthState = (state: string): ServerInfo | undefi
  * Reconnect a server after OAuth authorization or configuration change
  * This will close the existing connection and reinitialize the server
  */
-export const reconnectServer = (serverName: string, stdioRecovery?: StdioRecovery): Promise<void> =>
-  withServerLogContext(serverName, () => reconnectServerInContext(serverName, stdioRecovery));
+export const reconnectServer = (
+  serverName: string,
+  stdioRecovery?: StdioRecovery,
+  options?: { bypassLifecycleGuard?: boolean },
+): Promise<void> =>
+  withServerLogContext(serverName, () =>
+    reconnectServerInContext(serverName, stdioRecovery, options),
+  );
 
 const reconnectServerInContext = async (
   serverName: string,
   stdioRecovery?: StdioRecovery,
+  options?: { bypassLifecycleGuard?: boolean },
 ): Promise<void> => {
   logger.log(`Reconnecting server: ${serverName}`);
+  if (!options?.bypassLifecycleGuard && isServerLifecycleBusy(serverName)) {
+    if (stdioRecovery) return;
+    const completed = await waitForServerLifecycleDone(serverName, 90_000);
+    if (!completed) {
+      throw new Error(`Server "${serverName}" lifecycle operation did not finish in time`);
+    }
+  }
   if (!stdioRecovery) principalRuntimes.invalidate({ serverName });
 
   if (!getServerByName(serverName)) {
@@ -4711,62 +4841,9 @@ export const stopPackageUpdateSweep = (): void => {
   clearInterval(packageUpdateSweepTimer);
 };
 
-// Reinstall server: clear package cache and reconnect.
-// For npx: deletes ~/.npm/_npx before reconnect (--ignore-existing removed in npm 7+).
-// For uvx: schedules --refresh flag injection on next spawn via pendingReinstalls Set.
 export const reinstallServer = async (serverName: string): Promise<void> => {
-  logger.log(`Reinstalling server: ${serverName}`);
-
-  const serverInfo = getServerByName(serverName);
-  if (!serverInfo) {
-    throw new Error(`Server not found: ${serverName}`);
-  }
-
-  const serverConfig = await getServerDao().findById(serverName);
-  if (!serverConfig) {
-    throw new Error(`Server configuration not found: ${serverName}`);
-  }
-
-  if (serverConfig.enabled === false) {
-    throw new Error(`Cannot reinstall a disabled server: ${serverName}`);
-  }
-
-  const command = serverConfig.command;
-  if (!command || !supportsCacheRefresh(command)) {
-    throw new Error(
-      `Server "${serverName}" does not support cache refresh (command: ${command || 'none'}). Only npx and uvx servers are supported.`,
-    );
-  }
-
-  try {
-    const reinstallDecision = resolveSandboxDecision(serverConfig);
-    if (reinstallDecision.enabled) {
-      if (reinstallDecision.profile !== 'shared') {
-        // Containers mount a persistent /home/mcp volume, so Hub-local cache cleanup
-        // cannot reach their npx/uv caches. Drop the container and its home volume
-        // so the reconnect starts from a clean package cache.
-        await removeSandbox(serverName, { purgeHome: true });
-      } else if (command === 'uvx') {
-        // Shared pool homes are shared by other servers: never purge them. Inject
-        // uvx --refresh for the next spawn so the runner resolves the latest version.
-        pendingReinstalls.add(serverName);
-      }
-    } else {
-      pendingReinstalls.add(serverName);
-      // For npx, clear cache directory synchronously before reconnect.
-      // For uvx, this is a no-op — refresh is handled via --refresh flag injection.
-      await clearRunnerCache(command, serverConfig.args || []);
-    }
-
-    // Close and reconnect (local uvx picks up pendingReinstalls; containers get a fresh home volume)
-    await reconnectServer(serverName);
-
-    logger.log(`Successfully initiated reinstall for server: ${serverName}`);
-  } catch (error) {
-    // Clean up pendingReinstalls on failure to avoid stale entries
-    pendingReinstalls.delete(serverName);
-    throw error;
-  }
+  const { executeReinstallForServer } = await import('./sandbox/sandboxLifecycleService.js');
+  await executeReinstallForServer(serverName);
 };
 
 // Filter tools by server configuration
@@ -4858,6 +4935,12 @@ export const removeServer = async (
     // via npx / npm exec outlives the request and becomes an unkillable orphan
     // that leaks memory until the container is restarted.
     closeServer(name);
+    await removeSandbox(name, { purgeHome: false }).catch((error) => {
+      logger.warn('Failed to remove sandbox container for deleted server', {
+        serverName: name,
+        error: summarizeErrorForLogging(error),
+      });
+    });
 
     try {
       await enqueueServerCleanup(name);
@@ -4896,8 +4979,19 @@ export const addOrUpdateServer = async (
     // Defer closing old connections and pruning serverInfos until DB commit
     // so an audit or transaction rollback never leaves runtime disconnected.
     if (exists) {
-      await runAfterTransactionCommit(() => {
+      await runAfterTransactionCommit(async () => {
         closeServer(name);
+        if (
+          config.sandbox === false ||
+          (config.sandbox && typeof config.sandbox === 'object' && config.sandbox.profile === 'shared')
+        ) {
+          await removeSandbox(name, { purgeHome: false }).catch((error) => {
+            logger.warn('Failed to remove inner sandbox container after runtime mode change', {
+              serverName: name,
+              error: summarizeErrorForLogging(error),
+            });
+          });
+        }
         serverInfos = serverInfos.filter((serverInfo) => serverInfo.name !== name);
       });
     }
@@ -5704,7 +5798,7 @@ const closeRequestScopedRuntime = async (info: ServerInfo): Promise<void> => {
 };
 
 const closePrincipalRuntime = async (info: ServerInfo): Promise<void> =>
-  info.requestScoped ? closeRequestScopedRuntime(info) : closeServerRuntime(info);
+  info.requestScoped ? closeRequestScopedRuntime(info) : closeServerRuntimeAsync(info);
 
 // Personal runtimes never enter serverInfos or config exports. Their tool list
 // is added to the rows under the server name, the index the reindex endpoint
@@ -5943,6 +6037,22 @@ const principalRuntimes = new PrincipalRuntimeService(
   closePrincipalRuntime,
   (name, config, scope) => createPrincipalRuntime(name, config, scope, true),
 );
+
+export const drainServerRuntimesAsync = async (serverName: string): Promise<void> => {
+  await principalRuntimes.drainServer(serverName);
+  const info = getServerByName(serverName);
+  if (info) {
+    info.runtimeGeneration = (info.runtimeGeneration ?? 0) + 1;
+    await closeServerRuntimeAsync(info);
+  }
+  for (const clients of sessionIsolatedClients.values()) {
+    const isolated = clients.get(serverName);
+    if (isolated) {
+      clients.delete(serverName);
+      closeIsolatedClient(serverName, isolated.client, isolated.transport);
+    }
+  }
+};
 
 /**
  * Resolve the tools of a personal-credential server on behalf of an explicit
