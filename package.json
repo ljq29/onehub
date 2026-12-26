@@ -1,6 +1,6 @@
 {
   "name": "@ljq29/onehub",
-  "version": "1.7.4",
+  "version": "1.7.5",
   "description": "Open-source, self-hosted MCP gateway and control plane for connecting, controlling, and operating MCP servers.",
   "main": "dist/index.js",
   "type": "module",

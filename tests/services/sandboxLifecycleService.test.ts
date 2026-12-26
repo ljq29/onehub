@@ -233,6 +233,46 @@ describe('sandboxLifecycleService', () => {
     expect(mockRemoveSandbox).not.toHaveBeenCalled();
   });
 
+  it('resume clears agent-level pause on inner v2 agent before enabling and verifying connection', async () => {
+    mockSupportsV2.mockResolvedValue(true);
+    mockStartAgentLifecycle.mockResolvedValue({
+      operation: { id: 'resume-1', status: 'succeeded', phase: 'done', logs: [] },
+      httpStatus: 200,
+    });
+    mockToggleStatus.mockImplementation(async (_name: string, enabled: boolean) => {
+      mockInfo.enabled = enabled;
+      mockInfo.status = enabled ? 'connected' : 'disconnected';
+      return { success: true };
+    });
+
+    const started = await startServerLifecycle('svc', { action: 'resume' });
+    const done = await waitForServerLifecycleOperation(started.id, 15_000);
+    expect(done?.status).toBe('succeeded');
+    expect(mockStartAgentLifecycle).toHaveBeenCalledWith(
+      'http://dind:32770',
+      'agent-token',
+      expect.objectContaining({ action: 'resume', serverName: 'svc' }),
+    );
+    expect(mockToggleStatus).toHaveBeenCalledWith('svc', true);
+  });
+
+  it('resume reports failed instead of false success when server does not connect', async () => {
+    mockToggleStatus.mockImplementation(async (_name: string, enabled: boolean) => {
+      mockInfo.enabled = enabled;
+      mockInfo.status = 'disconnected';
+      mockInfo.error = 'agent rejected spawn';
+      return { success: true };
+    });
+    mockReconnectServer.mockImplementation(async () => {
+      mockInfo.status = 'disconnected';
+      mockInfo.error = 'agent rejected spawn';
+    });
+
+    const started = await startServerLifecycle('svc', { action: 'resume' });
+    const done = await waitForServerLifecycleOperation(started.id, 15_000);
+    expect(done?.status).toBe('failed');
+  });
+
   it('rejects a concurrent lifecycle operation for the same server with 409', async () => {
     let releasePoll: () => void = () => undefined;
     const pollGate = new Promise<void>((resolve) => {

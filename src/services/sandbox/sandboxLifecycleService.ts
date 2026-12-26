@@ -598,9 +598,38 @@ const executeOperationBody = async (id: string): Promise<void> => {
     });
   } else if (action === 'resume') {
     patchOperation(id, { phase: 'verifying', message: 'Resuming server' });
+    if (innerMode) {
+      await runInnerLeaseGuarded(id, config, serverName, async (baseUrl, token) => {
+        if (await agentSupportsLifecycleV2(baseUrl, token)) {
+          await startAgentLifecycle(baseUrl, token, {
+            action: 'resume',
+            serverName,
+            command: config.command || 'node',
+            args: config.args || [],
+          }).catch((error) => {
+            logger.warn('Agent resume call failed', { serverName, error: summarizeErrorForLogging(error) });
+          });
+        }
+        return operations.get(id)!;
+      });
+    }
     await mcp.toggleServerStatus(serverName, true);
-    await mcp.waitForServerConnect(serverName, 30_000);
-    result = finishOperation(id, 'succeeded', { message: 'Server resumed' });
+    await mcp.waitForServerConnect(serverName, 45_000);
+    const afterInfo = mcp.getServerByName(serverName);
+    const lazyOk = hasCredentialTemplate(config) || config.startOnDemand === true;
+    let resumedOk = Boolean(afterInfo && (afterInfo.status === 'connected' || lazyOk));
+    let failMessage = resumedOk ? '' : afterInfo?.error || 'Server did not connect after resume';
+    if (!resumedOk) {
+      const verified = await reconnectAndVerify(serverName, config);
+      resumedOk = verified.ok;
+      if (verified.message) failMessage = verified.message;
+    }
+    result = resumedOk
+      ? finishOperation(id, 'succeeded', {
+          ...(afterInfo?.packageVersion ? { currentVersion: afterInfo.packageVersion } : {}),
+          message: 'Server resumed and connected',
+        })
+      : finishOperation(id, 'failed', { error: failMessage, message: `Resume failed: ${failMessage}` });
   } else if (action === 'restart') {
     patchOperation(id, { phase: 'stopping', message: 'Restarting MCP child processes' });
     await mcp.drainServerRuntimesAsync(serverName);
