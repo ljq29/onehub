@@ -831,6 +831,9 @@ function createAgent(options = {}) {
         }
       }
 
+      // Release agent-side spawn lock before Hub verification connects; Hub keeps
+      // its own lifecycle guard busy until commit/rollback so it will not race spawns.
+      busyServers.delete(op.serverName);
       op.status = 'awaiting-verify';
       op.phase = 'awaiting-verify';
       op.updatedAt = Date.now();

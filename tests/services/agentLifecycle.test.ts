@@ -180,6 +180,17 @@ describe('agent lifecycle manager v2', () => {
     expect(backupEntry).toBeTruthy();
     expect(fs.existsSync(path.join(home, '.npm', '_npx', 'hashfoo'))).toBe(false);
 
+    // While awaiting Hub verification, Hub must be able to spawn the candidate process (no 409 lockout).
+    const verifySpawn1 = await call(port, 'POST', '/v1/processes', {
+      command: process.execPath,
+      args: ['-e', 'setInterval(() => {}, 1000)'],
+      processKey: 'srv:svc|shared',
+      serverName: 'svc',
+    });
+    expect(verifySpawn1.status).toBe(201);
+    const verifyPid1 = (verifySpawn1.body as { processId: string }).processId;
+    await call(port, 'DELETE', `/v1/processes/${verifyPid1}`);
+
     // Simulate a failed new install producing a broken directory then roll back.
     seedNpxCache(home, 'hashfoo', 'mcp-foo', '2.0.0-broken');
     const rb = await call<OpBody>(
