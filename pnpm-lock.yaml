@@ -338,8 +338,8 @@ importers:
         specifier: ^10.9.1
         version: 10.9.1(jiti@2.6.1)
       globals:
-        specifier: ^17.8.0
-        version: 17.8.0
+        specifier: ^17.15.1
+        version: 17.15.1
       i18next-browser-languagedetector:
         specifier: ^8.2.0
         version: 8.2.3
@@ -3526,8 +3526,8 @@ packages:
     resolution: {integrity: sha512-oahGvuMGQlPw/ivIYBjVSrWAfWLBeku5tpPE2fOPLi+WHffIWbuh2tCjhyQhTBPMf5E9jDEH4FOmTYgYwbKwtQ==}
     engines: {node: '>=18'}
 
-  globals@17.8.0:
-    resolution: {integrity: sha512-Zz/LMDZScFmkakeL2cTHzf+PbWKdpU3uclqkZT7TjDG58j5WPt0PpA+n9uPI24fZtlw07q0OtEi84K+umsRzqQ==}
+  globals@17.15.1:
+    resolution: {integrity: sha512-F38EYmQkyFjZRJYF47oJBW7OrGX7bwqDeMJVty5FjcsaP7yxt32w+cx+4unNrLBwfkGTiyDu1S+cHj+/ZL+7gQ==}
     engines: {node: '>=18'}
 
   google-auth-library@10.6.1:
@@ -8938,7 +8938,7 @@ snapshots:
 
   globals@14.0.0: {}
 
-  globals@17.8.0: {}
+  globals@17.15.1: {}
 
   google-auth-library@10.6.1:
     dependencies:
