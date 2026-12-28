@@ -165,6 +165,28 @@ describe('user-level bearer key encrypted copy and reveal', () => {
     );
   });
 
+  it('reveal returns plaintext for tokens encrypted with the legacy mcphub HKDF info', async () => {
+    const { createCipheriv, createHash, hkdfSync, randomBytes } = await import('node:crypto');
+    const token = 'mcphub_legacy_copy_secret_123456789';
+    const master = createHash('sha256').update(process.env.JWT_SECRET!, 'utf8').digest();
+    const keyBytes = Buffer.from(
+      hkdfSync('sha256', master, Buffer.alloc(0), Buffer.from('mcphub:bearer-token-copy:v1'), 32),
+    );
+    const iv = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', keyBytes, iv);
+    cipher.setAAD(Buffer.from(JSON.stringify(['bearer-key-token', 'copy']), 'utf8'));
+    const ct = Buffer.concat([cipher.update(token, 'utf8'), cipher.final()]);
+    const legacyEnvelope = `enc:v1:${iv.toString('base64')}:${cipher.getAuthTag().toString('base64')}:${ct.toString('base64')}`;
+
+    const key = { ...storedUserKey(token), tokenEncrypted: legacyEnvelope };
+    mockFindById.mockResolvedValue(key);
+    const res = makeRes();
+
+    await revealBearerKey(makeReq({ params: { id: 'key-1' } }), res);
+
+    expect(res.json).toHaveBeenCalledWith({ success: true, data: { id: 'key-1', token } });
+  });
+
   it('reveal forbids another user from reading someone else key', async () => {
     mockFindById.mockResolvedValue(storedUserKey('onehub_secret_123456789'));
     const res = makeRes();

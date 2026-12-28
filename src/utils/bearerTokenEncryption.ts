@@ -6,11 +6,13 @@ import { logger } from './logger.js';
 
 const ENVELOPE_PREFIX = 'enc:v1:';
 const HKDF_INFO = Buffer.from('onehub:bearer-token-copy:v1', 'utf8');
+const LEGACY_HKDF_INFO = Buffer.from('mcphub:bearer-token-copy:v1', 'utf8');
 const AAD = Buffer.from(JSON.stringify(['bearer-key-token', 'copy']), 'utf8');
 const IV_LENGTH_BYTES = 12;
 const AUTH_TAG_LENGTH_BYTES = 16;
 
 let cachedKey: Buffer | null = null;
+let cachedLegacyKey: Buffer | null = null;
 let cachedKeySource = '';
 
 const getLocalFallbackMasterKey = (): Buffer => {
@@ -33,11 +35,13 @@ const getLocalFallbackMasterKey = (): Buffer => {
   }
 };
 
-const getEncryptionKey = (): Buffer => {
+const getEncryptionKeys = (): { current: Buffer; legacy: Buffer } => {
   const explicit = process.env.ONEHUB_CREDENTIAL_ENCRYPTION_KEY?.trim();
   const jwtSecret = process.env.JWT_SECRET?.trim();
   const sourceTag = explicit ? `env:${explicit}` : jwtSecret ? `jwt:${jwtSecret}` : 'local-file';
-  if (cachedKey && cachedKeySource === sourceTag) return cachedKey;
+  if (cachedKey && cachedLegacyKey && cachedKeySource === sourceTag) {
+    return { current: cachedKey, legacy: cachedLegacyKey };
+  }
   let master: Buffer;
   if (explicit) {
     master = Buffer.from(explicit, 'base64');
@@ -51,18 +55,26 @@ const getEncryptionKey = (): Buffer => {
   }
 
   cachedKey = Buffer.from(hkdfSync('sha256', master, Buffer.alloc(0), HKDF_INFO, 32));
+  cachedLegacyKey = Buffer.from(hkdfSync('sha256', master, Buffer.alloc(0), LEGACY_HKDF_INFO, 32));
   cachedKeySource = sourceTag;
-  return cachedKey;
+  return { current: cachedKey, legacy: cachedLegacyKey };
 };
 
 export const encryptBearerTokenPlaintext = (token: string): string => {
-  const key = getEncryptionKey();
+  const key = getEncryptionKeys().current;
   const iv = randomBytes(IV_LENGTH_BYTES);
   const cipher = createCipheriv('aes-256-gcm', key, iv);
   cipher.setAAD(AAD);
   const ciphertext = Buffer.concat([cipher.update(token, 'utf8'), cipher.final()]);
   const authTag = cipher.getAuthTag();
   return `${ENVELOPE_PREFIX}${iv.toString('base64')}:${authTag.toString('base64')}:${ciphertext.toString('base64')}`;
+};
+
+const decryptEnvelope = (key: Buffer, iv: Buffer, authTag: Buffer, ciphertext: Buffer): string => {
+  const decipher = createDecipheriv('aes-256-gcm', key, iv);
+  decipher.setAAD(AAD);
+  decipher.setAuthTag(authTag);
+  return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
 };
 
 export const decryptBearerTokenPlaintext = (envelope: string): string => {
@@ -80,9 +92,10 @@ export const decryptBearerTokenPlaintext = (envelope: string): string => {
   if (iv.length !== IV_LENGTH_BYTES || authTag.length !== AUTH_TAG_LENGTH_BYTES) {
     throw new Error('Invalid bearer token encryption IV or tag');
   }
-  const key = getEncryptionKey();
-  const decipher = createDecipheriv('aes-256-gcm', key, iv);
-  decipher.setAAD(AAD);
-  decipher.setAuthTag(authTag);
-  return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
+  const keys = getEncryptionKeys();
+  try {
+    return decryptEnvelope(keys.current, iv, authTag, ciphertext);
+  } catch {
+    return decryptEnvelope(keys.legacy, iv, authTag, ciphertext);
+  }
 };
